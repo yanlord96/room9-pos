@@ -33,7 +33,12 @@ export default function TablesPage() {
 
   const del = useMutation({
     mutationFn: (id: number) => tablesApi.delete(id),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['tables'] }); setDeleteId(null) },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['tables'] })
+      qc.invalidateQueries({ queryKey: ['bookings'] })
+      qc.invalidateQueries({ queryKey: ['dashboard'] })
+      setDeleteId(null)
+    },
   })
 
   const tables = data?.tables ?? []
@@ -110,7 +115,11 @@ export default function TablesPage() {
 
       {deleteId !== null && (
         <Modal title="Delete table?" onClose={() => setDeleteId(null)}>
-          <p className="text-sm text-gray-400 mb-4">This cannot be undone. Tables with active sessions cannot be deleted.</p>
+          <p className="text-sm text-gray-400 mb-4">
+            A table that has never been used is deleted permanently. A table with past
+            bookings is <span className="text-gray-200">archived</span> instead — hidden from
+            booking, but kept in your reports. Occupied tables can't be removed.
+          </p>
           {del.isError && <p className="text-sm text-red-400 mb-2">{del.error.message}</p>}
           <div className="flex gap-2">
             <button className="btn-secondary flex-1" onClick={() => setDeleteId(null)}>Cancel</button>

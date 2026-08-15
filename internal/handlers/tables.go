@@ -10,7 +10,7 @@ import (
 )
 
 func (h *Handler) APITableList(c *gin.Context) {
-	rows, err := h.db.Query(`SELECT id, name, hourly_rate, price1, price2, price3, status FROM pool_tables ORDER BY name`)
+	rows, err := h.db.Query(`SELECT id, name, hourly_rate, price1, price2, price3, status FROM pool_tables WHERE archived=0 ORDER BY name`)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -97,12 +97,42 @@ func (h *Handler) APITableUpdate(c *gin.Context) {
 
 func (h *Handler) APITableDelete(c *gin.Context) {
 	id := c.Param("id")
-	var count int
-	h.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE table_id=? AND status='active'`, id).Scan(&count)
-	if count > 0 {
+
+	var activeCount int
+	h.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE table_id=? AND status='active'`, id).Scan(&activeCount)
+	if activeCount > 0 {
 		c.JSON(http.StatusConflict, gin.H{"error": "Cannot delete an occupied table"})
 		return
 	}
-	h.db.Exec(`DELETE FROM pool_tables WHERE id=?`, id)
-	c.JSON(http.StatusOK, gin.H{"ok": true})
+
+	// A table with any booking history can't be hard-deleted — the foreign key from
+	// sessions would block it, and deleting it would erase that revenue history. So
+	// archive it (hide everywhere) instead, keeping past sessions intact for reports.
+	var historyCount int
+	h.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE table_id=?`, id).Scan(&historyCount)
+	if historyCount > 0 {
+		res, err := h.db.Exec(`UPDATE pool_tables SET archived=1, updated_at=CURRENT_TIMESTAMP WHERE id=?`, id)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to archive table: " + err.Error()})
+			return
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Table not found"})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"ok": true, "archived": true})
+		return
+	}
+
+	// No history — safe to remove permanently.
+	res, err := h.db.Exec(`DELETE FROM pool_tables WHERE id=?`, id)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to delete table: " + err.Error()})
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Table not found"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true, "archived": false})
 }

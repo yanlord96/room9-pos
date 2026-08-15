@@ -69,7 +69,7 @@ export const tablesApi = {
   update: (id: number, data: { name: string; status?: string } & TablePrices) =>
     request<PoolTable>(`/tables/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   delete: (id: number) =>
-    request<{ ok: boolean }>(`/tables/${id}`, { method: 'DELETE' }),
+    request<{ ok: boolean; archived?: boolean }>(`/tables/${id}`, { method: 'DELETE' }),
 }
 
 // ── Settings ──────────────────────────────────────────────────────────────────

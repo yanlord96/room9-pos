@@ -29,7 +29,7 @@ func calcTableCharge(started time.Time, hourlyRate float64, billingType string, 
 }
 
 func (h *Handler) APIBookingPage(c *gin.Context) {
-	tableRows, _ := h.db.Query(`SELECT id, name, hourly_rate, price1, price2, price3, status FROM pool_tables ORDER BY name`)
+	tableRows, _ := h.db.Query(`SELECT id, name, hourly_rate, price1, price2, price3, status FROM pool_tables WHERE archived=0 ORDER BY name`)
 	defer tableRows.Close()
 	tables := []models.PoolTable{}
 	for tableRows.Next() {

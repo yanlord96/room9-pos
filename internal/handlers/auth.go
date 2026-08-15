@@ -68,8 +68,8 @@ func (h *Handler) APIMe(c *gin.Context) {
 func (h *Handler) APIDashboard(c *gin.Context) {
 	var totalActive, totalAvailable, totalTables int
 	h.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE status = 'active'`).Scan(&totalActive)
-	h.db.QueryRow(`SELECT COUNT(*) FROM pool_tables WHERE status = 'available'`).Scan(&totalAvailable)
-	h.db.QueryRow(`SELECT COUNT(*) FROM pool_tables`).Scan(&totalTables)
+	h.db.QueryRow(`SELECT COUNT(*) FROM pool_tables WHERE status = 'available' AND archived = 0`).Scan(&totalAvailable)
+	h.db.QueryRow(`SELECT COUNT(*) FROM pool_tables WHERE archived = 0`).Scan(&totalTables)
 
 	var todayRevenue float64
 	h.db.QueryRow(`

@@ -134,6 +134,9 @@ func alterSessions(db *sql.DB) {
 	db.Exec(`ALTER TABLE pool_tables ADD COLUMN price1 REAL NOT NULL DEFAULT 0`)
 	db.Exec(`ALTER TABLE pool_tables ADD COLUMN price2 REAL NOT NULL DEFAULT 0`)
 	db.Exec(`ALTER TABLE pool_tables ADD COLUMN price3 REAL NOT NULL DEFAULT 0`)
+	// archived=1 hides a table from booking/management/dashboard while keeping its
+	// past sessions intact for reports (a hard delete is blocked by the FK anyway).
+	db.Exec(`ALTER TABLE pool_tables ADD COLUMN archived INTEGER NOT NULL DEFAULT 0`)
 	db.Exec(`ALTER TABLE sessions ADD COLUMN rate REAL NOT NULL DEFAULT 0`)
 	db.Exec(`ALTER TABLE sessions ADD COLUMN rate_label TEXT NOT NULL DEFAULT ''`)
 	// Seed the first tier from the legacy single rate for any table not yet configured.
