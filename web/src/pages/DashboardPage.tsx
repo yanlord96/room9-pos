@@ -111,7 +111,7 @@ function TableCard({ table, session, onClick, showMoney }: {
   table: PoolTable; session?: Session; onClick: () => void; showMoney: boolean
 }) {
   const { charge, timerDisplay, isExpired } = useSessionTimer(
-    session?.started_at ?? '', table.hourly_rate, !!session,
+    session?.started_at ?? '', session?.hourly_rate ?? table.hourly_rate, !!session,
     session?.billing_type, session?.duration_minutes,
   )
   const occupied = !!session
@@ -132,7 +132,10 @@ function TableCard({ table, session, onClick, showMoney }: {
         </span>
       </div>
 
-      <p className="text-xs text-gray-500">{formatRp(table.hourly_rate)}/hr</p>
+      <p className="text-xs text-gray-500">
+        {formatRp(session?.hourly_rate ?? table.hourly_rate)}/hr
+        {session?.rate_label ? ` · ${session.rate_label}` : ''}
+      </p>
 
       {session ? (
         <div className="mt-3 pt-3 border-t border-gray-800 space-y-1">

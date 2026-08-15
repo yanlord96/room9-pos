@@ -109,7 +109,7 @@ function TableCard({
         </span>
       </div>
       <p className="text-lg font-bold text-white mb-1">{table.name}</p>
-      <p className="text-xs text-gray-500">{formatRp(table.hourly_rate)}/hr</p>
+      <p className="text-xs text-gray-500">{formatRp(session?.hourly_rate ?? table.hourly_rate)}/hr</p>
       {session && (
         <div className="mt-3 pt-3 border-t border-gray-800">
           <p className="text-xs text-gray-400 truncate">{session.customer_name}</p>
