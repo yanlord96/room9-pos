@@ -29,12 +29,12 @@ func calcTableCharge(started time.Time, hourlyRate float64, billingType string, 
 }
 
 func (h *Handler) APIBookingPage(c *gin.Context) {
-	tableRows, _ := h.db.Query(`SELECT id, name, hourly_rate, status FROM pool_tables ORDER BY name`)
+	tableRows, _ := h.db.Query(`SELECT id, name, hourly_rate, price1, price2, price3, status FROM pool_tables ORDER BY name`)
 	defer tableRows.Close()
 	tables := []models.PoolTable{}
 	for tableRows.Next() {
 		var t models.PoolTable
-		tableRows.Scan(&t.ID, &t.Name, &t.HourlyRate, &t.Status)
+		tableRows.Scan(&t.ID, &t.Name, &t.HourlyRate, &t.Price1, &t.Price2, &t.Price3, &t.Status)
 		tables = append(tables, t)
 	}
 
@@ -49,8 +49,8 @@ func (h *Handler) APIBookingPage(c *gin.Context) {
 
 	sessRows, _ := h.db.Query(`
 		SELECT s.id, s.table_id, s.customer_id, s.started_at,
-		       t.name, t.hourly_rate, cu.name, cu.phone,
-		       s.billing_type, s.duration_minutes
+		       t.name, COALESCE(NULLIF(s.rate, 0), t.hourly_rate), cu.name, cu.phone,
+		       s.billing_type, s.duration_minutes, s.rate_label
 		FROM sessions s
 		JOIN pool_tables t ON t.id = s.table_id
 		JOIN customers cu ON cu.id = s.customer_id
@@ -64,7 +64,7 @@ func (h *Handler) APIBookingPage(c *gin.Context) {
 		s.Status = "active"
 		sessRows.Scan(&s.ID, &s.TableID, &s.CustomerID, &s.StartedAt,
 			&s.TableName, &s.HourlyRate, &s.CustomerName, &s.CustomerPhone,
-			&s.BillingType, &s.DurationMinutes)
+			&s.BillingType, &s.DurationMinutes, &s.RateLabel)
 		s.TableCharge = calcTableCharge(s.StartedAt, s.HourlyRate, s.BillingType, s.DurationMinutes)
 		activeSessions = append(activeSessions, s)
 	}
@@ -73,6 +73,7 @@ func (h *Handler) APIBookingPage(c *gin.Context) {
 		"tables":          tables,
 		"customers":       customers,
 		"active_sessions": activeSessions,
+		"price_labels":    h.priceLabels(),
 	})
 }
 
@@ -82,6 +83,7 @@ func (h *Handler) APIBookingStart(c *gin.Context) {
 		CustomerID      int    `json:"customer_id" binding:"required"`
 		BillingType     string `json:"billing_type"`
 		DurationMinutes int    `json:"duration_minutes"`
+		PriceTier       int    `json:"price_tier"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "table_id and customer_id are required"})
@@ -94,13 +96,25 @@ func (h *Handler) APIBookingStart(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "duration_minutes required for fixed billing"})
 		return
 	}
+	if body.PriceTier < 1 || body.PriceTier > 3 {
+		body.PriceTier = 1
+	}
 
 	var status string
-	h.db.QueryRow(`SELECT status FROM pool_tables WHERE id=?`, body.TableID).Scan(&status)
+	var prices [3]float64
+	h.db.QueryRow(`SELECT status, price1, price2, price3 FROM pool_tables WHERE id=?`, body.TableID).
+		Scan(&status, &prices[0], &prices[1], &prices[2])
 	if status != "available" {
 		c.JSON(http.StatusConflict, gin.H{"error": "Table not available"})
 		return
 	}
+
+	// Snapshot the chosen price + its label onto the session.
+	rate := prices[body.PriceTier-1]
+	if rate <= 0 {
+		rate = prices[0] // fall back to the first tier if the chosen one is unset
+	}
+	rateLabel := h.priceLabels()[body.PriceTier-1]
 
 	u := middleware.CurrentUser(c)
 	tx, err := h.db.Begin()
@@ -111,9 +125,9 @@ func (h *Handler) APIBookingStart(c *gin.Context) {
 
 	now := time.Now().UTC().Format("2006-01-02 15:04:05")
 	res, err := tx.Exec(
-		`INSERT INTO sessions (table_id, customer_id, started_at, status, created_by, billing_type, duration_minutes)
-		 VALUES (?, ?, ?, 'active', ?, ?, ?)`,
-		body.TableID, body.CustomerID, now, u.ID, body.BillingType, body.DurationMinutes,
+		`INSERT INTO sessions (table_id, customer_id, started_at, status, created_by, billing_type, duration_minutes, rate, rate_label)
+		 VALUES (?, ?, ?, 'active', ?, ?, ?, ?, ?)`,
+		body.TableID, body.CustomerID, now, u.ID, body.BillingType, body.DurationMinutes, rate, rateLabel,
 	)
 	if err != nil {
 		tx.Rollback()
@@ -133,15 +147,15 @@ func (h *Handler) APIBookingDetail(c *gin.Context) {
 	var s models.Session
 	err := h.db.QueryRow(`
 		SELECT s.id, s.table_id, s.customer_id, s.started_at, s.status,
-		       t.name, t.hourly_rate, cu.name, cu.phone,
-		       s.billing_type, s.duration_minutes
+		       t.name, COALESCE(NULLIF(s.rate, 0), t.hourly_rate), cu.name, cu.phone,
+		       s.billing_type, s.duration_minutes, s.rate_label
 		FROM sessions s
 		JOIN pool_tables t ON t.id = s.table_id
 		JOIN customers cu ON cu.id = s.customer_id
 		WHERE s.id = ?
 	`, id).Scan(&s.ID, &s.TableID, &s.CustomerID, &s.StartedAt, &s.Status,
 		&s.TableName, &s.HourlyRate, &s.CustomerName, &s.CustomerPhone,
-		&s.BillingType, &s.DurationMinutes)
+		&s.BillingType, &s.DurationMinutes, &s.RateLabel)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Session not found"})
 		return
@@ -197,7 +211,7 @@ func (h *Handler) APIBookingEnd(c *gin.Context) {
 
 	var s models.Session
 	err := h.db.QueryRow(`
-		SELECT s.id, s.table_id, s.started_at, t.hourly_rate, s.billing_type, s.duration_minutes
+		SELECT s.id, s.table_id, s.started_at, COALESCE(NULLIF(s.rate, 0), t.hourly_rate), s.billing_type, s.duration_minutes
 		FROM sessions s JOIN pool_tables t ON t.id = s.table_id
 		WHERE s.id = ? AND s.status = 'active'
 	`, id).Scan(&s.ID, &s.TableID, &s.StartedAt, &s.HourlyRate, &s.BillingType, &s.DurationMinutes)
@@ -315,8 +329,8 @@ func (h *Handler) APIBookingReceipt(c *gin.Context) {
 	err := h.db.QueryRow(`
 		SELECT s.id, s.table_id, s.customer_id, s.started_at, s.ended_at,
 		       s.table_charge, s.fnb_charge, s.total_amount, s.status,
-		       t.name, t.hourly_rate, cu.name, cu.phone,
-		       s.billing_type, s.duration_minutes
+		       t.name, COALESCE(NULLIF(s.rate, 0), t.hourly_rate), cu.name, cu.phone,
+		       s.billing_type, s.duration_minutes, s.rate_label
 		FROM sessions s
 		JOIN pool_tables t ON t.id = s.table_id
 		JOIN customers cu ON cu.id = s.customer_id
@@ -324,7 +338,7 @@ func (h *Handler) APIBookingReceipt(c *gin.Context) {
 	`, id).Scan(&s.ID, &s.TableID, &s.CustomerID, &s.StartedAt, &endedAt,
 		&s.TableCharge, &s.FnbCharge, &s.TotalAmount, &s.Status,
 		&s.TableName, &s.HourlyRate, &s.CustomerName, &s.CustomerPhone,
-		&s.BillingType, &s.DurationMinutes)
+		&s.BillingType, &s.DurationMinutes, &s.RateLabel)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Session not found"})
 		return

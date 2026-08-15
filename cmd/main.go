@@ -118,6 +118,8 @@ func main() {
 				admin.POST("/users", h.APIUserCreate)
 				admin.PUT("/users/:id", h.APIUserUpdate)
 				admin.DELETE("/users/:id", h.APIUserDelete)
+				admin.GET("/settings", h.APISettingsGet)
+				admin.PUT("/settings", h.APISettingsUpdate)
 			}
 		}
 	}

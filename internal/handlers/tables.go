@@ -10,7 +10,7 @@ import (
 )
 
 func (h *Handler) APITableList(c *gin.Context) {
-	rows, err := h.db.Query(`SELECT id, name, hourly_rate, status FROM pool_tables ORDER BY name`)
+	rows, err := h.db.Query(`SELECT id, name, hourly_rate, price1, price2, price3, status FROM pool_tables ORDER BY name`)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -20,7 +20,7 @@ func (h *Handler) APITableList(c *gin.Context) {
 	tables := []models.PoolTable{}
 	for rows.Next() {
 		var t models.PoolTable
-		rows.Scan(&t.ID, &t.Name, &t.HourlyRate, &t.Status)
+		rows.Scan(&t.ID, &t.Name, &t.HourlyRate, &t.Price1, &t.Price2, &t.Price3, &t.Status)
 		tables = append(tables, t)
 	}
 	c.JSON(http.StatusOK, gin.H{"tables": tables})
@@ -28,42 +28,54 @@ func (h *Handler) APITableList(c *gin.Context) {
 
 func (h *Handler) APITableCreate(c *gin.Context) {
 	var body struct {
-		Name       string  `json:"name" binding:"required"`
-		HourlyRate float64 `json:"hourly_rate" binding:"required"`
+		Name   string  `json:"name" binding:"required"`
+		Price1 float64 `json:"price1" binding:"required"`
+		Price2 float64 `json:"price2"`
+		Price3 float64 `json:"price3"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Name and hourly rate are required"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Name and at least the first price are required"})
 		return
 	}
 
-	res, err := h.db.Exec(`INSERT INTO pool_tables (name, hourly_rate) VALUES (?, ?)`, body.Name, body.HourlyRate)
+	// hourly_rate mirrors the first tier for backward compatibility.
+	res, err := h.db.Exec(
+		`INSERT INTO pool_tables (name, hourly_rate, price1, price2, price3) VALUES (?, ?, ?, ?, ?)`,
+		body.Name, body.Price1, body.Price1, body.Price2, body.Price3,
+	)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create table"})
 		return
 	}
 	id, _ := res.LastInsertId()
-	t := models.PoolTable{ID: int(id), Name: body.Name, HourlyRate: body.HourlyRate, Status: "available"}
+	t := models.PoolTable{
+		ID: int(id), Name: body.Name, HourlyRate: body.Price1,
+		Price1: body.Price1, Price2: body.Price2, Price3: body.Price3, Status: "available",
+	}
 	c.JSON(http.StatusCreated, t)
 }
 
 func (h *Handler) APITableUpdate(c *gin.Context) {
 	id := c.Param("id")
 	var body struct {
-		Name       string  `json:"name" binding:"required"`
-		HourlyRate float64 `json:"hourly_rate" binding:"required"`
-		Status     string  `json:"status"`
+		Name   string  `json:"name" binding:"required"`
+		Price1 float64 `json:"price1" binding:"required"`
+		Price2 float64 `json:"price2"`
+		Price3 float64 `json:"price3"`
+		Status string  `json:"status"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Name and hourly rate are required"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Name and at least the first price are required"})
 		return
 	}
 
 	if body.Status == "" {
 		body.Status = "available"
 	}
+	// hourly_rate mirrors the first tier for backward compatibility.
 	res, err := h.db.Exec(
-		`UPDATE pool_tables SET name=?, hourly_rate=?, status=?, updated_at=CURRENT_TIMESTAMP WHERE id=?`,
-		body.Name, body.HourlyRate, body.Status, id,
+		`UPDATE pool_tables SET name=?, hourly_rate=?, price1=?, price2=?, price3=?, status=?, updated_at=CURRENT_TIMESTAMP WHERE id=?`,
+		body.Name, body.Price1, body.Price1, body.Price2, body.Price3, body.Status, id,
 	)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update"})
@@ -76,7 +88,10 @@ func (h *Handler) APITableUpdate(c *gin.Context) {
 	}
 
 	idInt, _ := strconv.Atoi(id)
-	t := models.PoolTable{ID: idInt, Name: body.Name, HourlyRate: body.HourlyRate, Status: body.Status}
+	t := models.PoolTable{
+		ID: idInt, Name: body.Name, HourlyRate: body.Price1,
+		Price1: body.Price1, Price2: body.Price2, Price3: body.Price3, Status: body.Status,
+	}
 	c.JSON(http.StatusOK, t)
 }
 

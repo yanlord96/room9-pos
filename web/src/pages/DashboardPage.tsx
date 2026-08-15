@@ -5,7 +5,7 @@ import { dashboardApi, bookingsApi, type PoolTable, type Customer, type Session 
 import { formatRp } from '@/lib/utils'
 import { useSessionTimer } from '@/hooks/useSessionTimer'
 import { useAuth } from '@/hooks/useAuth'
-import { Activity, Table2, TrendingUp, Users, Play, X, Clock } from 'lucide-react'
+import { Activity, Table2, TrendingUp, Users, Play, X, Clock, Check } from 'lucide-react'
 
 export default function DashboardPage() {
   const qc = useQueryClient()
@@ -27,8 +27,8 @@ export default function DashboardPage() {
   })
 
   const start = useMutation({
-    mutationFn: (vars: { tableId: number; customerId: number; billingType: 'open' | 'fixed'; durationMinutes: number }) =>
-      bookingsApi.start({ table_id: vars.tableId, customer_id: vars.customerId, billing_type: vars.billingType, duration_minutes: vars.durationMinutes }),
+    mutationFn: (vars: { tableId: number; customerId: number; billingType: 'open' | 'fixed'; durationMinutes: number; priceTier: number }) =>
+      bookingsApi.start({ table_id: vars.tableId, customer_id: vars.customerId, billing_type: vars.billingType, duration_minutes: vars.durationMinutes, price_tier: vars.priceTier }),
     onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ['bookings'] })
       qc.invalidateQueries({ queryKey: ['dashboard'] })
@@ -78,9 +78,10 @@ export default function DashboardPage() {
         <StartModal
           table={startModal}
           customers={booking?.customers ?? []}
+          priceLabels={booking?.price_labels ?? []}
           isPending={start.isPending}
           error={start.error?.message}
-          onStart={(customerId, billingType, durationMinutes) => start.mutate({ tableId: startModal.id, customerId, billingType, durationMinutes })}
+          onStart={(customerId, billingType, durationMinutes, priceTier) => start.mutate({ tableId: startModal.id, customerId, billingType, durationMinutes, priceTier })}
           onClose={() => setStartModal(null)}
         />
       )}
@@ -153,12 +154,13 @@ function TableCard({ table, session, onClick, showMoney }: {
   )
 }
 
-function StartModal({ table, customers, isPending, error, onStart, onClose }: {
+function StartModal({ table, customers, priceLabels, isPending, error, onStart, onClose }: {
   table: PoolTable
   customers: Customer[]
+  priceLabels: string[]
   isPending: boolean
   error?: string
-  onStart: (customerId: number, billingType: 'open' | 'fixed', durationMinutes: number) => void
+  onStart: (customerId: number, billingType: 'open' | 'fixed', durationMinutes: number, priceTier: number) => void
   onClose: () => void
 }) {
   const [customerId, setCustomerId] = useState('')
@@ -166,9 +168,15 @@ function StartModal({ table, customers, isPending, error, onStart, onClose }: {
   const [hours, setHours] = useState(1)
   const [minutes, setMinutes] = useState(0)
 
+  const tiers = [table.price1, table.price2, table.price3]
+    .map((price, i) => ({ tier: i + 1, label: priceLabels[i] ?? `Price ${i + 1}`, price }))
+    .filter((t) => t.price > 0)
+  const [tier, setTier] = useState(tiers[0]?.tier ?? 1)
+  const chosenRate = tiers.find((t) => t.tier === tier)?.price ?? table.hourly_rate
+
   const durationMinutes = hours * 60 + minutes
   const fixedCharge = billingType === 'fixed'
-    ? Math.ceil((durationMinutes / 60) * table.hourly_rate / 1000) * 1000
+    ? Math.ceil((durationMinutes / 60) * chosenRate / 1000) * 1000
     : 0
 
   return (
@@ -177,9 +185,39 @@ function StartModal({ table, customers, isPending, error, onStart, onClose }: {
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-base font-semibold text-white">Start Booking</h2>
-            <p className="text-sm text-gray-500">{table.name} · {formatRp(table.hourly_rate)}/hr</p>
+            <p className="text-sm text-gray-500">{table.name}</p>
           </div>
           <button onClick={onClose} className="btn-ghost p-1.5 rounded-lg"><X className="h-4 w-4" /></button>
+        </div>
+
+        {/* Price picker */}
+        <div>
+          <label className="label">Price</label>
+          <div className="space-y-2">
+            {tiers.map((t) => {
+              const selected = t.tier === tier
+              return (
+                <button
+                  key={t.tier}
+                  type="button"
+                  onClick={() => setTier(t.tier)}
+                  className={`flex w-full items-center justify-between rounded-lg border px-3 py-2.5 text-left transition-colors ${
+                    selected ? 'border-brand-500 bg-brand-600/20' : 'border-gray-700 bg-gray-800 hover:border-gray-600'
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <span className={`flex h-4 w-4 items-center justify-center rounded-full border ${selected ? 'border-brand-400 bg-brand-500' : 'border-gray-600'}`}>
+                      {selected && <Check className="h-3 w-3 text-white" />}
+                    </span>
+                    <span className={`text-sm ${selected ? 'font-medium text-brand-300' : 'text-gray-300'}`}>{t.label}</span>
+                  </span>
+                  <span className="text-sm font-semibold text-white">
+                    {formatRp(t.price)}<span className="text-xs font-normal text-gray-500">/hr</span>
+                  </span>
+                </button>
+              )
+            })}
+          </div>
         </div>
 
         {/* Billing type toggle */}
@@ -256,7 +294,7 @@ function StartModal({ table, customers, isPending, error, onStart, onClose }: {
           <button
             className="btn-primary flex-1"
             disabled={!customerId || isPending || (billingType === 'fixed' && durationMinutes <= 0)}
-            onClick={() => onStart(Number(customerId), billingType, durationMinutes)}
+            onClick={() => onStart(Number(customerId), billingType, durationMinutes, tier)}
           >
             <Play className="h-4 w-4" />
             {isPending ? 'Starting…' : 'Start'}

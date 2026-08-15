@@ -60,20 +60,29 @@ export const menuApi = {
 }
 
 // ── Tables ────────────────────────────────────────────────────────────────────
+type TablePrices = { price1: number; price2: number; price3: number }
+
 export const tablesApi = {
   list: () => request<{ tables: PoolTable[] }>('/tables'),
-  create: (data: { name: string; hourly_rate: number }) =>
+  create: (data: { name: string } & TablePrices) =>
     request<PoolTable>('/tables', { method: 'POST', body: JSON.stringify(data) }),
-  update: (id: number, data: { name: string; hourly_rate: number; status?: string }) =>
+  update: (id: number, data: { name: string; status?: string } & TablePrices) =>
     request<PoolTable>(`/tables/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   delete: (id: number) =>
     request<{ ok: boolean }>(`/tables/${id}`, { method: 'DELETE' }),
 }
 
+// ── Settings ──────────────────────────────────────────────────────────────────
+export const settingsApi = {
+  get: () => request<{ price_labels: string[] }>('/settings'),
+  update: (price_labels: string[]) =>
+    request<{ price_labels: string[] }>('/settings', { method: 'PUT', body: JSON.stringify({ price_labels }) }),
+}
+
 // ── Bookings ──────────────────────────────────────────────────────────────────
 export const bookingsApi = {
   page: () => request<BookingPageData>('/bookings'),
-  start: (data: { table_id: number; customer_id: number; billing_type: 'open' | 'fixed'; duration_minutes: number }) =>
+  start: (data: { table_id: number; customer_id: number; billing_type: 'open' | 'fixed'; duration_minutes: number; price_tier: number }) =>
     request<{ session_id: number }>('/bookings/start', {
       method: 'POST',
       body: JSON.stringify(data),
@@ -202,6 +211,9 @@ export type PoolTable = {
   id: number
   name: string
   hourly_rate: number
+  price1: number
+  price2: number
+  price3: number
   status: 'available' | 'occupied'
 }
 
@@ -217,6 +229,7 @@ export type Session = {
   status: 'active' | 'completed'
   table_name: string
   hourly_rate: number
+  rate_label: string
   customer_name: string
   customer_phone: string
   billing_type: 'open' | 'fixed'
@@ -262,6 +275,7 @@ export type BookingPageData = {
   tables: PoolTable[]
   customers: Customer[]
   active_sessions: Session[]
+  price_labels: string[]
 }
 
 export type SessionDetailData = {

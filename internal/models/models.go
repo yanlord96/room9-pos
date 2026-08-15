@@ -31,6 +31,9 @@ type PoolTable struct {
 	ID         int     `json:"id"`
 	Name       string  `json:"name"`
 	HourlyRate float64 `json:"hourly_rate"`
+	Price1     float64 `json:"price1"`
+	Price2     float64 `json:"price2"`
+	Price3     float64 `json:"price3"`
 	Status     string  `json:"status"`
 }
 
@@ -48,6 +51,7 @@ type Session struct {
 	CustomerName    string     `json:"customer_name"`
 	CustomerPhone   string     `json:"customer_phone"`
 	HourlyRate      float64    `json:"hourly_rate"`
+	RateLabel       string     `json:"rate_label"`
 	BillingType     string     `json:"billing_type"`
 	DurationMinutes int        `json:"duration_minutes"`
 	PaymentMethod   string     `json:"payment_method"`

@@ -127,6 +127,24 @@ func alterSessions(db *sql.DB) {
 	db.Exec(`ALTER TABLE menu_items ADD COLUMN stock INTEGER NOT NULL DEFAULT -1`)
 	db.Exec(`ALTER TABLE orders ADD COLUMN note TEXT NOT NULL DEFAULT ''`)
 	db.Exec(`ALTER TABLE orders ADD COLUMN kitchen_sent INTEGER NOT NULL DEFAULT 0`)
+
+	// 3-tier per-table pricing: each table carries three price options; the one the
+	// admin picks at booking is snapshotted onto the session (rate + rate_label) so
+	// later price edits never rewrite history.
+	db.Exec(`ALTER TABLE pool_tables ADD COLUMN price1 REAL NOT NULL DEFAULT 0`)
+	db.Exec(`ALTER TABLE pool_tables ADD COLUMN price2 REAL NOT NULL DEFAULT 0`)
+	db.Exec(`ALTER TABLE pool_tables ADD COLUMN price3 REAL NOT NULL DEFAULT 0`)
+	db.Exec(`ALTER TABLE sessions ADD COLUMN rate REAL NOT NULL DEFAULT 0`)
+	db.Exec(`ALTER TABLE sessions ADD COLUMN rate_label TEXT NOT NULL DEFAULT ''`)
+	// Seed the first tier from the legacy single rate for any table not yet configured.
+	db.Exec(`UPDATE pool_tables SET price1 = hourly_rate WHERE price1 = 0`)
+
+	// Global key-value settings (price-tier labels live here — shared across all tables).
+	db.Exec(`CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`)
+	db.Exec(`INSERT OR IGNORE INTO settings (key, value) VALUES
+		('price1_label', 'Reguler'),
+		('price2_label', 'Happy Hour'),
+		('price3_label', 'Member')`)
 	db.Exec(`CREATE TABLE IF NOT EXISTS expenses (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		amount REAL NOT NULL,

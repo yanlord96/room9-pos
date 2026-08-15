@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { bookingsApi, type PoolTable, type Customer, type Session } from '@/lib/api'
 import { formatRp, formatDuration } from '@/lib/utils'
 import { useSessionTimer } from '@/hooks/useSessionTimer'
-import { Clock, Users, Play, X } from 'lucide-react'
+import { Clock, Users, Play, X, Check } from 'lucide-react'
 
 export default function BookingsPage() {
   const qc = useQueryClient()
@@ -18,8 +18,8 @@ export default function BookingsPage() {
   })
 
   const start = useMutation({
-    mutationFn: ({ tableId, customerId }: { tableId: number; customerId: number }) =>
-      bookingsApi.start({ table_id: tableId, customer_id: customerId, billing_type: 'open', duration_minutes: 0 }),
+    mutationFn: ({ tableId, customerId, priceTier }: { tableId: number; customerId: number; priceTier: number }) =>
+      bookingsApi.start({ table_id: tableId, customer_id: customerId, billing_type: 'open', duration_minutes: 0, price_tier: priceTier }),
     onSuccess: (res: { session_id: number }) => {
       qc.invalidateQueries({ queryKey: ['bookings'] })
       qc.invalidateQueries({ queryKey: ['dashboard'] })
@@ -29,7 +29,7 @@ export default function BookingsPage() {
 
   if (isLoading) return <PageSkeleton />
 
-  const { tables, customers, active_sessions } = data!
+  const { tables, customers, active_sessions, price_labels } = data!
   const sessionByTable = new Map(active_sessions.map((s) => [s.table_id, s]))
 
   return (
@@ -78,9 +78,10 @@ export default function BookingsPage() {
         <StartBookingModal
           table={startModal}
           customers={customers}
+          priceLabels={price_labels}
           isPending={start.isPending}
           error={start.error?.message}
-          onStart={(customerId) => start.mutate({ tableId: startModal.id, customerId })}
+          onStart={(customerId, priceTier) => start.mutate({ tableId: startModal.id, customerId, priceTier })}
           onClose={() => setStartModal(null)}
         />
       )}
@@ -91,7 +92,7 @@ export default function BookingsPage() {
 function TableCard({
   table, session, onClick,
 }: { table: PoolTable; session?: Session; onClick: () => void }) {
-  const { charge } = useSessionTimer(session?.started_at ?? '', table.hourly_rate, !!session)
+  const { charge } = useSessionTimer(session?.started_at ?? '', session?.hourly_rate ?? table.hourly_rate, !!session)
   const occupied = table.status === 'occupied'
 
   return (
@@ -113,7 +114,10 @@ function TableCard({
         <div className="mt-3 pt-3 border-t border-gray-800">
           <p className="text-xs text-gray-400 truncate">{session.customer_name}</p>
           <p className="text-sm font-semibold text-yellow-400 mt-1">{formatRp(charge)}</p>
-          <p className="text-xs text-gray-500">{formatDuration(session.started_at)}</p>
+          <p className="text-xs text-gray-500">
+            {formatDuration(session.started_at)}
+            {session.rate_label ? ` · ${session.rate_label}` : ''}
+          </p>
         </div>
       )}
     </button>
@@ -147,16 +151,22 @@ function ActiveSessionRow({ session, onClick }: { session: Session; onClick: () 
 }
 
 function StartBookingModal({
-  table, customers, isPending, error, onStart, onClose,
+  table, customers, priceLabels, isPending, error, onStart, onClose,
 }: {
   table: PoolTable
   customers: Customer[]
+  priceLabels: string[]
   isPending: boolean
   error?: string
-  onStart: (customerId: number) => void
+  onStart: (customerId: number, priceTier: number) => void
   onClose: () => void
 }) {
   const [customerId, setCustomerId] = useState('')
+
+  const tiers = [table.price1, table.price2, table.price3]
+    .map((price, i) => ({ tier: i + 1, label: priceLabels[i] ?? `Price ${i + 1}`, price }))
+    .filter((t) => t.price > 0)
+  const [tier, setTier] = useState(tiers[0]?.tier ?? 1)
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
@@ -164,7 +174,7 @@ function StartBookingModal({
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-base font-semibold text-white">Start Booking</h2>
-            <p className="text-sm text-gray-500">{table.name} · {formatRp(table.hourly_rate)}/hr</p>
+            <p className="text-sm text-gray-500">{table.name}</p>
           </div>
           <button onClick={onClose} className="btn-ghost p-1.5 rounded-lg">
             <X className="h-4 w-4" />
@@ -187,6 +197,37 @@ function StartBookingModal({
           </select>
         </div>
 
+        <div>
+          <label className="label">Price</label>
+          <div className="space-y-2">
+            {tiers.map((t) => {
+              const selected = t.tier === tier
+              return (
+                <button
+                  key={t.tier}
+                  type="button"
+                  onClick={() => setTier(t.tier)}
+                  className={`flex w-full items-center justify-between rounded-lg border px-3 py-2.5 text-left transition-colors ${
+                    selected
+                      ? 'border-brand-500 bg-brand-600/20'
+                      : 'border-gray-700 bg-gray-800 hover:border-gray-600'
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <span className={`flex h-4 w-4 items-center justify-center rounded-full border ${selected ? 'border-brand-400 bg-brand-500' : 'border-gray-600'}`}>
+                      {selected && <Check className="h-3 w-3 text-white" />}
+                    </span>
+                    <span className={`text-sm ${selected ? 'font-medium text-brand-300' : 'text-gray-300'}`}>{t.label}</span>
+                  </span>
+                  <span className="text-sm font-semibold text-white">
+                    {formatRp(t.price)}<span className="text-xs font-normal text-gray-500">/hr</span>
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
         {error && <p className="text-sm text-red-400">{error}</p>}
 
         <div className="flex gap-2">
@@ -196,7 +237,7 @@ function StartBookingModal({
           <button
             className="btn-primary flex-1"
             disabled={!customerId || isPending}
-            onClick={() => onStart(Number(customerId))}
+            onClick={() => onStart(Number(customerId), tier)}
           >
             <Play className="h-4 w-4" />
             {isPending ? 'Starting…' : 'Start'}
