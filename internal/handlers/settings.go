@@ -8,7 +8,7 @@ import (
 )
 
 // defaultPriceLabels are used when the settings table has no override yet.
-var defaultPriceLabels = [3]string{"Reguler", "Happy Hour", "Member"}
+var defaultPriceLabels = [3]string{"Siang", "Malam", "Open"}
 
 // priceLabels returns the three global price-tier labels, falling back to defaults.
 func (h *Handler) priceLabels() [3]string {

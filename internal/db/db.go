@@ -142,9 +142,13 @@ func alterSessions(db *sql.DB) {
 	// Global key-value settings (price-tier labels live here — shared across all tables).
 	db.Exec(`CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`)
 	db.Exec(`INSERT OR IGNORE INTO settings (key, value) VALUES
-		('price1_label', 'Reguler'),
-		('price2_label', 'Happy Hour'),
-		('price3_label', 'Member')`)
+		('price1_label', 'Siang'),
+		('price2_label', 'Malam'),
+		('price3_label', 'Open')`)
+	// One-time rename of the original shipped defaults (only touches rows still at the old value).
+	db.Exec(`UPDATE settings SET value='Siang' WHERE key='price1_label' AND value='Reguler'`)
+	db.Exec(`UPDATE settings SET value='Malam' WHERE key='price2_label' AND value='Happy Hour'`)
+	db.Exec(`UPDATE settings SET value='Open'  WHERE key='price3_label' AND value='Member'`)
 	db.Exec(`CREATE TABLE IF NOT EXISTS expenses (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		amount REAL NOT NULL,

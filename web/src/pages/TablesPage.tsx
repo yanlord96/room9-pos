@@ -6,7 +6,7 @@ import { Plus, Pencil, Trash2, X, Check, Table2, Tag } from 'lucide-react'
 
 type FormState = { id?: number; name: string; price1: string; price2: string; price3: string }
 
-const DEFAULT_LABELS = ['Reguler', 'Happy Hour', 'Member']
+const DEFAULT_LABELS = ['Siang', 'Malam', 'Open']
 
 export default function TablesPage() {
   const qc = useQueryClient()
