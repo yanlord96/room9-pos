@@ -2,9 +2,19 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { menuApi, type MenuItem } from '@/lib/api'
 import { formatRp } from '@/lib/utils'
-import { Plus, Pencil, Trash2, X, Check, UtensilsCrossed, Package } from 'lucide-react'
+import { Plus, Pencil, Trash2, X, Check, UtensilsCrossed, Package, Layers } from 'lucide-react'
 
-type FormState = { id?: number; name: string; category: string; price: string; is_available: boolean; stock: string }
+type ComboRow = { component_id: string; quantity: string }
+type FormState = {
+  id?: number
+  name: string
+  category: string
+  price: string
+  is_available: boolean
+  stock: string
+  isCombo: boolean
+  components: ComboRow[]
+}
 
 export default function MenuPage() {
   const qc = useQueryClient()
@@ -15,12 +25,19 @@ export default function MenuPage() {
 
   const save = useMutation({
     mutationFn: () => {
+      const isCombo = form!.isCombo
+      const components = isCombo
+        ? form!.components
+            .filter((c) => c.component_id)
+            .map((c) => ({ component_id: Number(c.component_id), quantity: Number(c.quantity) || 1 }))
+        : []
       const payload = {
         name: form!.name,
         category: form!.category,
         price: Number(form!.price),
         is_available: form!.is_available,
-        stock: form!.stock === '' ? -1 : Number(form!.stock),
+        stock: isCombo ? -1 : form!.stock === '' ? -1 : Number(form!.stock),
+        components,
       }
       return form!.id ? menuApi.update(form!.id, payload) : menuApi.create(payload)
     },
@@ -39,7 +56,17 @@ export default function MenuPage() {
     return acc
   }, {})
 
-  const blankForm = (): FormState => ({ name: '', category: '', price: '', is_available: true, stock: '' })
+  const blankForm = (): FormState => ({ name: '', category: '', price: '', is_available: true, stock: '', isCombo: false, components: [] })
+  const editFormState = (item: MenuItem): FormState => ({
+    id: item.id,
+    name: item.name,
+    category: item.category,
+    price: String(item.price),
+    is_available: item.is_available,
+    stock: item.stock === -1 ? '' : String(item.stock),
+    isCombo: item.is_combo,
+    components: (item.components ?? []).map((c) => ({ component_id: String(c.component_id), quantity: String(c.quantity) })),
+  })
 
   return (
     <div className="p-6 space-y-5">
@@ -83,11 +110,23 @@ export default function MenuPage() {
                       </span>
                     )}
                   </div>
-                  <p className="text-sm font-semibold text-white leading-tight mb-1">{item.name}</p>
+                  <div className="flex items-center gap-1.5 mb-1">
+                    <p className="text-sm font-semibold text-white leading-tight">{item.name}</p>
+                    {item.is_combo && (
+                      <span className="shrink-0 inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-brand-600/20 text-brand-400">
+                        <Layers className="h-2.5 w-2.5" /> Combo
+                      </span>
+                    )}
+                  </div>
                   <p className="text-sm font-bold text-brand-400">{formatRp(item.price)}</p>
+                  {item.is_combo && item.components && item.components.length > 0 && (
+                    <p className="text-[11px] text-gray-500 mt-1 leading-snug">
+                      {item.components.map((c) => `${c.quantity}× ${c.name}`).join(', ')}
+                    </p>
+                  )}
                   <div className="flex gap-1 mt-3">
                     <button
-                      onClick={() => setForm({ id: item.id, name: item.name, category: item.category, price: String(item.price), is_available: item.is_available, stock: item.stock === -1 ? '' : String(item.stock) })}
+                      onClick={() => setForm(editFormState(item))}
                       className="btn-ghost btn-sm flex-1 justify-center"
                     >
                       <Pencil className="h-3.5 w-3.5" />
@@ -121,18 +160,39 @@ export default function MenuPage() {
               <label className="label">Price (IDR) *</label>
               <input className="input" required type="number" min="0" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} />
             </div>
-            <div>
-              <label className="label">Stock</label>
+
+            {/* Combo toggle */}
+            <label className="flex items-center gap-2 cursor-pointer">
               <input
-                className="input"
-                type="number"
-                min="0"
-                placeholder="Kosongkan = unlimited"
-                value={form.stock}
-                onChange={(e) => setForm({ ...form, stock: e.target.value })}
+                type="checkbox"
+                checked={form.isCombo}
+                onChange={(e) => setForm({ ...form, isCombo: e.target.checked, components: e.target.checked && form.components.length === 0 ? [{ component_id: '', quantity: '1' }] : form.components })}
+                className="rounded"
               />
-              <p className="text-xs text-gray-600 mt-1">Kosongkan jika tidak ingin tracking stok</p>
-            </div>
+              <span className="text-sm text-gray-300">This is a combo (made from other items)</span>
+            </label>
+
+            {form.isCombo ? (
+              <ComboEditor
+                rows={form.components}
+                candidates={items.filter((i) => !i.is_combo && i.id !== form.id)}
+                onChange={(components) => setForm({ ...form, components })}
+              />
+            ) : (
+              <div>
+                <label className="label">Stock</label>
+                <input
+                  className="input"
+                  type="number"
+                  min="0"
+                  placeholder="Kosongkan = unlimited"
+                  value={form.stock}
+                  onChange={(e) => setForm({ ...form, stock: e.target.value })}
+                />
+                <p className="text-xs text-gray-600 mt-1">Kosongkan jika tidak ingin tracking stok</p>
+              </div>
+            )}
+
             <label className="flex items-center gap-2 cursor-pointer">
               <input type="checkbox" checked={form.is_available} onChange={(e) => setForm({ ...form, is_available: e.target.checked })} className="rounded" />
               <span className="text-sm text-gray-300">Available for ordering</span>
@@ -163,10 +223,56 @@ export default function MenuPage() {
   )
 }
 
+function ComboEditor({ rows, candidates, onChange }: {
+  rows: ComboRow[]
+  candidates: MenuItem[]
+  onChange: (rows: ComboRow[]) => void
+}) {
+  const update = (i: number, patch: Partial<ComboRow>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)))
+  const remove = (i: number) => onChange(rows.filter((_, j) => j !== i))
+  const add = () => onChange([...rows, { component_id: '', quantity: '1' }])
+
+  return (
+    <div>
+      <label className="label">Ingredients</label>
+      <p className="text-xs text-gray-600 mb-2">Ordering this combo deducts stock from each ingredient.</p>
+      <div className="space-y-2">
+        {rows.map((row, i) => (
+          <div key={i} className="flex items-center gap-2">
+            <select
+              className="input flex-1 min-w-0"
+              value={row.component_id}
+              onChange={(e) => update(i, { component_id: e.target.value })}
+            >
+              <option value="">— Choose item —</option>
+              {candidates.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+            <input
+              className="input w-16 text-center shrink-0"
+              type="number"
+              min="1"
+              value={row.quantity}
+              onChange={(e) => update(i, { quantity: e.target.value })}
+            />
+            <button type="button" onClick={() => remove(i)} className="btn-ghost btn-sm p-1.5 text-red-500 hover:text-red-400 shrink-0">
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        ))}
+      </div>
+      <button type="button" onClick={add} className="btn-secondary btn-sm mt-2">
+        <Plus className="h-3.5 w-3.5" /> Add ingredient
+      </button>
+    </div>
+  )
+}
+
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-      <div className="card w-full max-w-sm p-6">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm sm:p-4">
+      <div className="card w-full sm:max-w-sm p-5 sm:p-6 max-h-[90vh] overflow-y-auto rounded-2xl rounded-b-none sm:rounded-b-2xl">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-base font-semibold text-white">{title}</h2>
           <button onClick={onClose} className="btn-ghost p-1.5 rounded-lg"><X className="h-4 w-4" /></button>

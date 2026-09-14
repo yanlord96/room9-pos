@@ -190,6 +190,7 @@ func (h *Handler) APIBookingDetail(c *gin.Context) {
 		menuRows.Scan(&m.ID, &m.Name, &m.Category, &m.Price, &m.Stock)
 		menuItems = append(menuItems, m)
 	}
+	applyComboInfo(h.db, menuItems) // combos show makeable-from-ingredients stock
 
 	c.JSON(http.StatusOK, gin.H{
 		"session":    s,
@@ -386,13 +387,12 @@ func (h *Handler) APIOrderCreate(c *gin.Context) {
 	}
 
 	var price float64
-	var stock int
-	if err := h.db.QueryRow(`SELECT price, stock FROM menu_items WHERE id=?`, body.MenuItemID).Scan(&price, &stock); err != nil {
+	if err := h.db.QueryRow(`SELECT price FROM menu_items WHERE id=?`, body.MenuItemID).Scan(&price); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Menu item not found"})
 		return
 	}
-	if stock != -1 && stock < body.Quantity {
-		c.JSON(http.StatusConflict, gin.H{"error": "Insufficient stock"})
+	if ok, msg := stockCheck(h.db, body.MenuItemID, body.Quantity); !ok {
+		c.JSON(http.StatusConflict, gin.H{"error": msg})
 		return
 	}
 
@@ -420,9 +420,7 @@ func (h *Handler) APIOrderCreate(c *gin.Context) {
 		}
 		orderID, _ = res.LastInsertId()
 	}
-	if stock != -1 {
-		tx.Exec(`UPDATE menu_items SET stock=stock-?, updated_at=CURRENT_TIMESTAMP WHERE id=?`, body.Quantity, body.MenuItemID)
-	}
+	deductStock(tx, body.MenuItemID, body.Quantity)
 	tx.Commit()
 
 	var o models.Order
@@ -558,8 +556,8 @@ func (h *Handler) APIOrderDelete(c *gin.Context) {
 
 	tx, _ := h.db.Begin()
 	tx.Exec(`DELETE FROM orders WHERE id=?`, id)
-	// restore stock if tracked
-	tx.Exec(`UPDATE menu_items SET stock=stock+?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND stock != -1`, quantity, menuItemID)
+	// restore stock (combo-aware — restores each ingredient for a combo)
+	restoreStock(tx, menuItemID, quantity)
 	tx.Commit()
 
 	c.JSON(http.StatusOK, gin.H{"ok": true, "session_id": sessionID})

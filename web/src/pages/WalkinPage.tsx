@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useQuery, useMutation } from '@tanstack/react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { menuApi, walkinApi, type MenuItem } from '@/lib/api'
 import { formatRp } from '@/lib/utils'
@@ -12,6 +12,7 @@ type CartItem = {
 
 export default function WalkinPage() {
   const navigate = useNavigate()
+  const qc = useQueryClient()
   const [cart, setCart] = useState<CartItem[]>([])
   const [note, setNote] = useState('')
   const [paymentModal, setPaymentModal] = useState(false)
@@ -25,7 +26,12 @@ export default function WalkinPage() {
         note,
         items: cart.map((c) => ({ menu_item_id: c.item.id, quantity: c.quantity })),
       }),
-    onSuccess: (res) => navigate(`/walk-in/${res.order_id}/receipt`),
+    onSuccess: (res) => {
+      // Stock changed — refresh menu (and dashboard) so it isn't stale on return.
+      qc.invalidateQueries({ queryKey: ['menu'] })
+      qc.invalidateQueries({ queryKey: ['dashboard'] })
+      navigate(`/walk-in/${res.order_id}/receipt`)
+    },
   })
 
   const items = data?.items ?? []
@@ -151,7 +157,10 @@ export default function WalkinPage() {
                         outOfStock ? 'opacity-40 cursor-not-allowed' : ''
                       } ${inCart ? 'border-brand-500/50 bg-brand-900/10' : ''}`}
                     >
-                      <p className="text-sm font-medium text-white leading-tight">{item.name}</p>
+                      <p className="text-sm font-medium text-white leading-tight">
+                        {item.name}
+                        {item.is_combo && <span className="ml-1.5 text-[10px] font-semibold px-1 py-0.5 rounded bg-brand-600/20 text-brand-400 align-middle">Combo</span>}
+                      </p>
                       <p className="text-xs text-brand-400 font-semibold mt-0.5">{formatRp(item.price)}</p>
                       <div className="flex items-center justify-between mt-2">
                         {item.stock !== -1 && (

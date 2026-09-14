@@ -19,12 +19,21 @@ type Customer struct {
 }
 
 type MenuItem struct {
-	ID          int     `json:"id"`
-	Name        string  `json:"name"`
-	Category    string  `json:"category"`
-	Price       float64 `json:"price"`
-	IsAvailable bool    `json:"is_available"`
-	Stock       int     `json:"stock"` // -1 = unlimited, 0 = out of stock, >0 = available
+	ID          int             `json:"id"`
+	Name        string          `json:"name"`
+	Category    string          `json:"category"`
+	Price       float64         `json:"price"`
+	IsAvailable bool            `json:"is_available"`
+	Stock       int             `json:"stock"` // -1 = unlimited, 0 = out of stock, >0 = available
+	IsCombo     bool            `json:"is_combo"`
+	Components  []MenuComponent `json:"components,omitempty"`
+}
+
+// MenuComponent is one ingredient of a combo menu item.
+type MenuComponent struct {
+	ComponentID int    `json:"component_id"`
+	Name        string `json:"name"`
+	Quantity    int    `json:"quantity"`
 }
 
 type PoolTable struct {

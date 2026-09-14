@@ -49,11 +49,13 @@ export const customersApi = {
 }
 
 // ── Menu ──────────────────────────────────────────────────────────────────────
+type ComboComponentInput = { component_id: number; quantity: number }
+
 export const menuApi = {
   list: () => request<{ items: MenuItem[] }>('/menu'),
-  create: (data: { name: string; category: string; price: number; stock: number }) =>
+  create: (data: { name: string; category: string; price: number; stock: number; components?: ComboComponentInput[] }) =>
     request<MenuItem>('/menu', { method: 'POST', body: JSON.stringify(data) }),
-  update: (id: number, data: { name: string; category: string; price: number; is_available: boolean; stock: number }) =>
+  update: (id: number, data: { name: string; category: string; price: number; is_available: boolean; stock: number; components?: ComboComponentInput[] }) =>
     request<MenuItem>(`/menu/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   delete: (id: number) =>
     request<{ ok: boolean }>(`/menu/${id}`, { method: 'DELETE' }),
@@ -70,6 +72,9 @@ export const tablesApi = {
     request<PoolTable>(`/tables/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   delete: (id: number) =>
     request<{ ok: boolean; archived?: boolean }>(`/tables/${id}`, { method: 'DELETE' }),
+  // Sets one or more tiers across all tables at once; omit a tier to leave it unchanged.
+  bulkPrice: (data: { price1?: number; price2?: number; price3?: number }) =>
+    request<{ ok: boolean }>('/table-prices', { method: 'PUT', body: JSON.stringify(data) }),
 }
 
 // ── Settings ──────────────────────────────────────────────────────────────────
@@ -198,13 +203,21 @@ export type Customer = {
   phone: string
 }
 
+export type MenuComponent = {
+  component_id: number
+  name: string
+  quantity: number
+}
+
 export type MenuItem = {
   id: number
   name: string
   category: string
   price: number
   is_available: boolean
-  stock: number // -1 = unlimited, 0 = out of stock, >0 = available
+  stock: number // -1 = unlimited, 0 = out of stock, >0 = available (derived for combos)
+  is_combo: boolean
+  components?: MenuComponent[]
 }
 
 export type PoolTable = {

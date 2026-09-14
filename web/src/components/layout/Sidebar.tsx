@@ -25,7 +25,7 @@ const adminNav = [
   { to: '/users', label: 'Users', icon: ShieldCheck },
 ]
 
-export default function Sidebar() {
+export default function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { user, isAdmin } = useAuth()
   const qc = useQueryClient()
   const navigate = useNavigate()
@@ -57,6 +57,7 @@ export default function Sidebar() {
           <NavLink
             key={to}
             to={to}
+            onClick={onNavigate}
             className={({ isActive }) =>
               cn(
                 'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors',
@@ -78,6 +79,7 @@ export default function Sidebar() {
               <NavLink
                 key={to}
                 to={to}
+                onClick={onNavigate}
                 className={({ isActive }) =>
                   cn(
                     'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors',

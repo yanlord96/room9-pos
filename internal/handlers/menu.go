@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"net/http"
+	"strconv"
 
 	"room9/internal/models"
 
@@ -22,15 +23,17 @@ func (h *Handler) APIMenuList(c *gin.Context) {
 		rows.Scan(&item.ID, &item.Name, &item.Category, &item.Price, &item.IsAvailable, &item.Stock)
 		items = append(items, item)
 	}
+	applyComboInfo(h.db, items) // fill combo flag + derived stock for composite items
 	c.JSON(http.StatusOK, gin.H{"items": items})
 }
 
 func (h *Handler) APIMenuCreate(c *gin.Context) {
 	var body struct {
-		Name     string  `json:"name" binding:"required"`
-		Category string  `json:"category" binding:"required"`
-		Price    float64 `json:"price" binding:"required"`
-		Stock    int     `json:"stock"`
+		Name       string           `json:"name" binding:"required"`
+		Category   string           `json:"category" binding:"required"`
+		Price      float64          `json:"price" binding:"required"`
+		Stock      int              `json:"stock"`
+		Components []comboComponent `json:"components"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Name, category, and price are required"})
@@ -39,27 +42,37 @@ func (h *Handler) APIMenuCreate(c *gin.Context) {
 	if body.Stock == 0 {
 		body.Stock = -1 // default unlimited
 	}
+	// A combo has no stock of its own — availability is derived from its ingredients.
+	if len(body.Components) > 0 {
+		body.Stock = -1
+	}
 
-	res, err := h.db.Exec(`INSERT INTO menu_items (name, category, price, stock) VALUES (?, ?, ?, ?)`,
+	tx, _ := h.db.Begin()
+	res, err := tx.Exec(`INSERT INTO menu_items (name, category, price, stock) VALUES (?, ?, ?, ?)`,
 		body.Name, body.Category, body.Price, body.Stock)
 	if err != nil {
+		tx.Rollback()
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create item"})
 		return
 	}
 	id, _ := res.LastInsertId()
+	saveComponents(tx, int(id), body.Components)
+	tx.Commit()
 
-	item := models.MenuItem{ID: int(id), Name: body.Name, Category: body.Category, Price: body.Price, IsAvailable: true, Stock: body.Stock}
-	c.JSON(http.StatusCreated, item)
+	items := []models.MenuItem{{ID: int(id), Name: body.Name, Category: body.Category, Price: body.Price, IsAvailable: true, Stock: body.Stock}}
+	applyComboInfo(h.db, items)
+	c.JSON(http.StatusCreated, items[0])
 }
 
 func (h *Handler) APIMenuUpdate(c *gin.Context) {
 	id := c.Param("id")
 	var body struct {
-		Name        string  `json:"name" binding:"required"`
-		Category    string  `json:"category" binding:"required"`
-		Price       float64 `json:"price" binding:"required"`
-		IsAvailable bool    `json:"is_available"`
-		Stock       int     `json:"stock"`
+		Name        string           `json:"name" binding:"required"`
+		Category    string           `json:"category" binding:"required"`
+		Price       float64          `json:"price" binding:"required"`
+		IsAvailable bool             `json:"is_available"`
+		Stock       int              `json:"stock"`
+		Components  []comboComponent `json:"components"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "All fields required"})
@@ -70,26 +83,42 @@ func (h *Handler) APIMenuUpdate(c *gin.Context) {
 	if body.IsAvailable {
 		avail = 1
 	}
-	res, err := h.db.Exec(
+	// A combo has no stock of its own — availability is derived from its ingredients.
+	if len(body.Components) > 0 {
+		body.Stock = -1
+	}
+
+	idInt, _ := strconv.Atoi(id)
+	tx, _ := h.db.Begin()
+	res, err := tx.Exec(
 		`UPDATE menu_items SET name=?, category=?, price=?, is_available=?, stock=?, updated_at=CURRENT_TIMESTAMP WHERE id=?`,
 		body.Name, body.Category, body.Price, avail, body.Stock, id,
 	)
 	if err != nil {
+		tx.Rollback()
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update"})
 		return
 	}
 	n, _ := res.RowsAffected()
 	if n == 0 {
+		tx.Rollback()
 		c.JSON(http.StatusNotFound, gin.H{"error": "Item not found"})
 		return
 	}
+	saveComponents(tx, idInt, body.Components) // replaces existing ingredient links
+	tx.Commit()
 
-	item := models.MenuItem{Name: body.Name, Category: body.Category, Price: body.Price, IsAvailable: body.IsAvailable, Stock: body.Stock}
-	c.JSON(http.StatusOK, item)
+	items := []models.MenuItem{{ID: idInt, Name: body.Name, Category: body.Category, Price: body.Price, IsAvailable: body.IsAvailable, Stock: body.Stock}}
+	applyComboInfo(h.db, items)
+	c.JSON(http.StatusOK, items[0])
 }
 
 func (h *Handler) APIMenuDelete(c *gin.Context) {
 	id := c.Param("id")
-	h.db.Exec(`DELETE FROM menu_items WHERE id=?`, id)
+	tx, _ := h.db.Begin()
+	// Drop this item's combo links (both as a parent and as an ingredient of others).
+	tx.Exec(`DELETE FROM menu_item_components WHERE parent_id=? OR component_id=?`, id, id)
+	tx.Exec(`DELETE FROM menu_items WHERE id=?`, id)
+	tx.Commit()
 	c.JSON(http.StatusOK, gin.H{"ok": true})
 }

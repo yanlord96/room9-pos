@@ -57,7 +57,7 @@ export default function AnalyticsPage() {
       </div>
 
       {/* Table utilization */}
-      <div className="card overflow-hidden">
+      <div className="card overflow-x-auto">
         <div className="px-4 py-3 border-b border-gray-800 flex items-center gap-2">
           <Table2 className="h-4 w-4 text-brand-400" />
           <span className="text-sm font-medium text-gray-300">Utilisasi Meja · {MONTH_NAMES[month - 1]} {year}</span>
@@ -100,7 +100,7 @@ export default function AnalyticsPage() {
       </div>
 
       {/* Best-selling F&B */}
-      <div className="card overflow-hidden">
+      <div className="card overflow-x-auto">
         <div className="px-4 py-3 border-b border-gray-800 flex items-center gap-2">
           <UtensilsCrossed className="h-4 w-4 text-orange-400" />
           <span className="text-sm font-medium text-gray-300">Produk F&B Terlaris · {MONTH_NAMES[month - 1]} {year}</span>

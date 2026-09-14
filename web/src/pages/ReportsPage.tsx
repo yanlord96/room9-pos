@@ -140,7 +140,7 @@ export default function ReportsPage() {
       )}
 
       {/* Main table */}
-      <div className="card overflow-hidden">
+      <div className="card overflow-x-auto">
         <div className="px-4 py-3 border-b border-gray-800 flex items-center gap-2">
           <BarChart3 className="h-4 w-4 text-gray-400" />
           <span className="text-sm font-medium text-gray-300 capitalize">{period} breakdown · {year}</span>
@@ -209,7 +209,7 @@ export default function ReportsPage() {
 
       {/* Daily drill-down */}
       {selectedMonth && (
-        <div className="card overflow-hidden">
+        <div className="card overflow-x-auto">
           <div className="px-4 py-3 border-b border-gray-800 flex items-center gap-2">
             <BarChart3 className="h-4 w-4 text-brand-400" />
             <span className="text-sm font-medium text-white">

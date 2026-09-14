@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 
+	"room9/internal/backup"
 	"room9/internal/db"
 	"room9/internal/handlers"
 	"room9/internal/middleware"
@@ -53,6 +54,9 @@ func main() {
 		log.Fatalf("failed to init db: %v", err)
 	}
 
+	// Periodic consistent DB snapshots (see internal/backup).
+	backup.Start(database, backup.ConfigFromEnv())
+
 	h := handlers.New(database)
 	r := gin.Default()
 
@@ -80,6 +84,7 @@ func main() {
 
 			auth.GET("/tables", h.APITableList)
 			auth.POST("/tables", h.APITableCreate)
+			auth.PUT("/table-prices", h.APITableBulkPrice)
 			auth.PUT("/tables/:id", h.APITableUpdate)
 			auth.DELETE("/tables/:id", h.APITableDelete)
 

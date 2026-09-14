@@ -95,6 +95,35 @@ func (h *Handler) APITableUpdate(c *gin.Context) {
 	c.JSON(http.StatusOK, t)
 }
 
+// APITableBulkPrice sets one or more price tiers across every active table at once.
+// Tiers left null are untouched, so you can bump just one tier venue-wide.
+func (h *Handler) APITableBulkPrice(c *gin.Context) {
+	var body struct {
+		Price1 *float64 `json:"price1"`
+		Price2 *float64 `json:"price2"`
+		Price3 *float64 `json:"price3"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
+		return
+	}
+	if body.Price1 == nil && body.Price2 == nil && body.Price3 == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Provide at least one price to update"})
+		return
+	}
+	// hourly_rate mirrors tier 1 for backward compatibility.
+	if body.Price1 != nil {
+		h.db.Exec(`UPDATE pool_tables SET price1=?, hourly_rate=?, updated_at=CURRENT_TIMESTAMP WHERE archived=0`, *body.Price1, *body.Price1)
+	}
+	if body.Price2 != nil {
+		h.db.Exec(`UPDATE pool_tables SET price2=?, updated_at=CURRENT_TIMESTAMP WHERE archived=0`, *body.Price2)
+	}
+	if body.Price3 != nil {
+		h.db.Exec(`UPDATE pool_tables SET price3=?, updated_at=CURRENT_TIMESTAMP WHERE archived=0`, *body.Price3)
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true})
+}
+
 func (h *Handler) APITableDelete(c *gin.Context) {
 	id := c.Param("id")
 

@@ -4,7 +4,6 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { bookingsApi, ordersApi, tablesApi, type MenuItem, type Order } from '@/lib/api'
 import { formatRp, formatDateTime } from '@/lib/utils'
 import { useSessionTimer } from '@/hooks/useSessionTimer'
-import { useAuth } from '@/hooks/useAuth'
 import {
   ArrowLeft, Square, Plus, Minus, Trash2, ShoppingCart,
   Clock, User, Table2, X, Banknote, QrCode, Building2, UtensilsCrossed, TimerReset, ArrowRightLeft,
@@ -50,18 +49,24 @@ export default function SessionDetailPage() {
     },
   })
 
+  const invalidateAfterStockChange = () => {
+    qc.invalidateQueries({ queryKey: ['session', sessionId] })
+    qc.invalidateQueries({ queryKey: ['menu'] })
+    qc.invalidateQueries({ queryKey: ['bookings'] })
+    qc.invalidateQueries({ queryKey: ['dashboard'] })
+  }
+
   const addOrder = useMutation({
     mutationFn: (vars: { menu_item_id: number; quantity: number; note?: string }) =>
       ordersApi.create({ session_id: sessionId, ...vars }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['session', sessionId] }),
+    onSuccess: invalidateAfterStockChange,
   })
 
   const deleteOrder = useMutation({
     mutationFn: (orderId: number) => ordersApi.delete(orderId),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['session', sessionId] }),
+    onSuccess: invalidateAfterStockChange,
   })
 
-  const { isAdmin } = useAuth()
   const { charge: tableCharge, timerDisplay, isExpired } = useSessionTimer(
     data?.session.started_at ?? '',
     data?.session.hourly_rate ?? 0,
@@ -134,16 +139,14 @@ export default function SessionDetailPage() {
       <div className="flex flex-1 overflow-hidden">
         {/* Left: order list + totals */}
         <div className="flex w-80 shrink-0 flex-col border-r border-gray-800">
-          {/* Charges */}
-          {isAdmin && (
-            <div className="p-4 space-y-3 border-b border-gray-800">
-              <ChargeRow label="Table Charge" value={tableCharge} highlight />
-              <ChargeRow label="F&B" value={fnbTotal} />
-              <div className="border-t border-gray-700 pt-3">
-                <ChargeRow label="Grand Total" value={grandTotal} bold />
-              </div>
+          {/* Charges — visible to staff too, so they can quote the bill and take payment */}
+          <div className="p-4 space-y-3 border-b border-gray-800">
+            <ChargeRow label="Table Charge" value={tableCharge} highlight />
+            <ChargeRow label="F&B" value={fnbTotal} />
+            <div className="border-t border-gray-700 pt-3">
+              <ChargeRow label="Grand Total" value={grandTotal} bold />
             </div>
-          )}
+          </div>
 
           {/* Orders */}
           <div className="flex-1 overflow-y-auto p-4">
@@ -197,7 +200,7 @@ export default function SessionDetailPage() {
         <PaymentModal
           total={grandTotal}
           isPending={endSession.isPending}
-          showTotal={isAdmin}
+          showTotal={true}
           onConfirm={(method) => endSession.mutate(method)}
           onClose={() => setPaymentModal(false)}
         />
@@ -271,7 +274,10 @@ function MenuItemCard({
   return (
     <div className={`card p-3 space-y-2 ${outOfStock ? 'opacity-50' : ''}`}>
       <div>
-        <p className="text-sm font-medium text-white leading-tight">{item.name}</p>
+        <p className="text-sm font-medium text-white leading-tight">
+          {item.name}
+          {item.is_combo && <span className="ml-1.5 text-[10px] font-semibold px-1 py-0.5 rounded bg-brand-600/20 text-brand-400 align-middle">Combo</span>}
+        </p>
         <div className="flex items-center justify-between">
           <p className="text-xs text-brand-400 font-semibold">{formatRp(item.price)}</p>
           {item.stock !== -1 && (

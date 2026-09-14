@@ -49,15 +49,21 @@ func (h *Handler) APIDeleteSession(c *gin.Context) {
 		return
 	}
 
-	// Restore stock for all ordered items
+	// Restore stock for all ordered items (collect first, then restore — restoreStock
+	// runs its own queries, which can't happen while this cursor is still open).
+	type restore struct{ menuItemID, qty int }
+	var toRestore []restore
 	rows, err := tx.Query(`SELECT menu_item_id, quantity FROM orders WHERE session_id = ?`, id)
 	if err == nil {
 		for rows.Next() {
-			var menuItemID, qty int
-			rows.Scan(&menuItemID, &qty)
-			tx.Exec(`UPDATE menu_items SET stock = stock + ? WHERE stock != -1 AND id = ?`, qty, menuItemID)
+			var r restore
+			rows.Scan(&r.menuItemID, &r.qty)
+			toRestore = append(toRestore, r)
 		}
 		rows.Close()
+	}
+	for _, r := range toRestore {
+		restoreStock(tx, r.menuItemID, r.qty)
 	}
 
 	tx.Exec(`DELETE FROM orders WHERE session_id = ?`, id)
@@ -93,14 +99,19 @@ func (h *Handler) APIDeleteWalkin(c *gin.Context) {
 		return
 	}
 
+	type restore struct{ menuItemID, qty int }
+	var toRestore []restore
 	rows, err := tx.Query(`SELECT menu_item_id, quantity FROM walkin_order_items WHERE order_id = ?`, id)
 	if err == nil {
 		for rows.Next() {
-			var menuItemID, qty int
-			rows.Scan(&menuItemID, &qty)
-			tx.Exec(`UPDATE menu_items SET stock = stock + ? WHERE stock != -1 AND id = ?`, qty, menuItemID)
+			var r restore
+			rows.Scan(&r.menuItemID, &r.qty)
+			toRestore = append(toRestore, r)
 		}
 		rows.Close()
+	}
+	for _, r := range toRestore {
+		restoreStock(tx, r.menuItemID, r.qty)
 	}
 
 	tx.Exec(`DELETE FROM walkin_order_items WHERE order_id = ?`, id)

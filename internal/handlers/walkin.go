@@ -52,8 +52,11 @@ func (h *Handler) APIWalkinCheckout(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Menu item %d not found", item.MenuItemID)})
 			return
 		}
-		if d.stock != -1 && d.stock < d.quantity {
-			c.JSON(http.StatusConflict, gin.H{"error": fmt.Sprintf("Insufficient stock for %s", d.name)})
+		if ok, msg := stockCheck(h.db, d.menuItemID, d.quantity); !ok {
+			if msg == "Insufficient stock" {
+				msg = fmt.Sprintf("Insufficient stock for %s", d.name)
+			}
+			c.JSON(http.StatusConflict, gin.H{"error": msg})
 			return
 		}
 		total += d.price * float64(d.quantity)
@@ -88,9 +91,7 @@ func (h *Handler) APIWalkinCheckout(c *gin.Context) {
 			`INSERT INTO walkin_order_items (order_id, menu_item_id, item_name, item_category, quantity, unit_price) VALUES (?, ?, ?, ?, ?, ?)`,
 			orderID, d.menuItemID, d.name, d.category, d.quantity, d.price,
 		)
-		if d.stock != -1 {
-			tx.Exec(`UPDATE menu_items SET stock=stock-?, updated_at=CURRENT_TIMESTAMP WHERE id=?`, d.quantity, d.menuItemID)
-		}
+		deductStock(tx, d.menuItemID, d.quantity)
 	}
 	tx.Commit()
 

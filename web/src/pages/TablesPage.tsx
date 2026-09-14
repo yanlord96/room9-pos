@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { tablesApi, settingsApi, type PoolTable } from '@/lib/api'
 import { formatRp } from '@/lib/utils'
-import { Plus, Pencil, Trash2, X, Check, Table2, Tag } from 'lucide-react'
+import { Plus, Pencil, Trash2, X, Check, Table2, Tag, Coins } from 'lucide-react'
 
 type FormState = { id?: number; name: string; price1: string; price2: string; price3: string }
 
@@ -13,6 +13,7 @@ export default function TablesPage() {
   const [form, setForm] = useState<FormState | null>(null)
   const [deleteId, setDeleteId] = useState<number | null>(null)
   const [editLabels, setEditLabels] = useState(false)
+  const [bulkPrice, setBulkPrice] = useState(false)
 
   const { data, isLoading } = useQuery({ queryKey: ['tables'], queryFn: tablesApi.list, staleTime: 0 })
   const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: settingsApi.get })
@@ -57,9 +58,12 @@ export default function TablesPage() {
           <h1 className="text-xl font-semibold text-white">Pool Tables</h1>
           <p className="text-sm text-gray-500">{tables.length} tables</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button className="btn-secondary" onClick={() => setEditLabels(true)}>
             <Tag className="h-4 w-4" /> Price names
+          </button>
+          <button className="btn-secondary" onClick={() => setBulkPrice(true)}>
+            <Coins className="h-4 w-4" /> Set all prices
           </button>
           <button className="btn-primary" onClick={() => setForm(blankForm())}>
             <Plus className="h-4 w-4" /> Add Table
@@ -112,6 +116,8 @@ export default function TablesPage() {
       )}
 
       {editLabels && <LabelsModal current={labels} onClose={() => setEditLabels(false)} />}
+
+      {bulkPrice && <BulkPriceModal labels={labels} tableCount={tables.length} onClose={() => setBulkPrice(false)} />}
 
       {deleteId !== null && (
         <Modal title="Delete table?" onClose={() => setDeleteId(null)}>
@@ -218,10 +224,64 @@ function LabelsModal({ current, onClose }: { current: string[]; onClose: () => v
   )
 }
 
+function BulkPriceModal({ labels, tableCount, onClose }: { labels: string[]; tableCount: number; onClose: () => void }) {
+  const qc = useQueryClient()
+  const [values, setValues] = useState(['', '', ''])
+
+  const save = useMutation({
+    mutationFn: () => {
+      const data: { price1?: number; price2?: number; price3?: number } = {}
+      if (values[0] !== '') data.price1 = Number(values[0])
+      if (values[1] !== '') data.price2 = Number(values[1])
+      if (values[2] !== '') data.price3 = Number(values[2])
+      return tablesApi.bulkPrice(data)
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['tables'] })
+      qc.invalidateQueries({ queryKey: ['bookings'] })
+      qc.invalidateQueries({ queryKey: ['dashboard'] })
+      onClose()
+    },
+  })
+
+  const nothingFilled = values.every((v) => v === '')
+
+  return (
+    <Modal title="Set prices for all tables" onClose={onClose}>
+      <form onSubmit={(e) => { e.preventDefault(); if (!nothingFilled) save.mutate() }} className="space-y-3">
+        <p className="text-xs text-gray-500">
+          Fills the tiers you enter across all {tableCount} tables. Leave a tier blank to keep each
+          table's current value.
+        </p>
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="flex items-center gap-2">
+            <span className="w-24 shrink-0 text-sm text-gray-400 truncate">{labels[i] ?? DEFAULT_LABELS[i]}</span>
+            <input
+              className="input flex-1"
+              type="number"
+              min="0"
+              placeholder="Keep current"
+              value={values[i]}
+              onChange={(e) => setValues(values.map((x, j) => (j === i ? e.target.value : x)))}
+            />
+          </div>
+        ))}
+        {save.isError && <p className="text-sm text-red-400">{save.error.message}</p>}
+        <div className="flex gap-2 pt-1">
+          <button type="button" className="btn-secondary flex-1" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn-primary flex-1" disabled={save.isPending || nothingFilled}>
+            <Check className="h-4 w-4" />{save.isPending ? 'Applying…' : 'Apply to all'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-      <div className="card w-full max-w-sm p-6">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm sm:p-4">
+      <div className="card w-full sm:max-w-sm p-5 sm:p-6 max-h-[90vh] overflow-y-auto rounded-2xl rounded-b-none sm:rounded-b-2xl">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-base font-semibold text-white">{title}</h2>
           <button onClick={onClose} className="btn-ghost p-1.5 rounded-lg"><X className="h-4 w-4" /></button>

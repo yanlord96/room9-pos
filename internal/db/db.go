@@ -162,6 +162,16 @@ func alterSessions(db *sql.DB) {
 		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
 		FOREIGN KEY (created_by) REFERENCES users(id)
 	)`)
+	// Combo menu items: a parent menu item is made of one or more ingredient menu
+	// items; ordering the combo deducts each ingredient's stock instead of its own.
+	db.Exec(`CREATE TABLE IF NOT EXISTS menu_item_components (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		parent_id INTEGER NOT NULL,
+		component_id INTEGER NOT NULL,
+		quantity INTEGER NOT NULL DEFAULT 1,
+		FOREIGN KEY (parent_id) REFERENCES menu_items(id),
+		FOREIGN KEY (component_id) REFERENCES menu_items(id)
+	)`)
 	db.Exec(`CREATE TABLE IF NOT EXISTS walkin_orders (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		payment_method TEXT NOT NULL DEFAULT 'cash',
