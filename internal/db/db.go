@@ -139,6 +139,10 @@ func alterSessions(db *sql.DB) {
 	db.Exec(`ALTER TABLE pool_tables ADD COLUMN archived INTEGER NOT NULL DEFAULT 0`)
 	db.Exec(`ALTER TABLE sessions ADD COLUMN rate REAL NOT NULL DEFAULT 0`)
 	db.Exec(`ALTER TABLE sessions ADD COLUMN rate_label TEXT NOT NULL DEFAULT ''`)
+	// Modal (cost price) per menu item, snapshotted onto each order line at sale.
+	// unit_cost stays NULL on older lines; reports fall back to the item's current cost.
+	db.Exec(`ALTER TABLE menu_items ADD COLUMN cost REAL NOT NULL DEFAULT 0`)
+	db.Exec(`ALTER TABLE orders ADD COLUMN unit_cost REAL`)
 	// Seed the first tier from the legacy single rate for any table not yet configured.
 	db.Exec(`UPDATE pool_tables SET price1 = hourly_rate WHERE price1 = 0`)
 
@@ -192,6 +196,7 @@ func alterSessions(db *sql.DB) {
 		FOREIGN KEY (order_id) REFERENCES walkin_orders(id),
 		FOREIGN KEY (menu_item_id) REFERENCES menu_items(id)
 	)`)
+	db.Exec(`ALTER TABLE walkin_order_items ADD COLUMN unit_cost REAL`)
 }
 
 func seed(db *sql.DB) error {

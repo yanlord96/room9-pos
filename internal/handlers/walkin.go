@@ -88,8 +88,8 @@ func (h *Handler) APIWalkinCheckout(c *gin.Context) {
 
 	for _, d := range details {
 		tx.Exec(
-			`INSERT INTO walkin_order_items (order_id, menu_item_id, item_name, item_category, quantity, unit_price) VALUES (?, ?, ?, ?, ?, ?)`,
-			orderID, d.menuItemID, d.name, d.category, d.quantity, d.price,
+			`INSERT INTO walkin_order_items (order_id, menu_item_id, item_name, item_category, quantity, unit_price, unit_cost) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			orderID, d.menuItemID, d.name, d.category, d.quantity, d.price, costSnapshot(tx, d.menuItemID),
 		)
 		deductStock(tx, d.menuItemID, d.quantity)
 	}

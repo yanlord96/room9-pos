@@ -410,8 +410,8 @@ func (h *Handler) APIOrderCreate(c *gin.Context) {
 		orderID = int64(existingID)
 	} else {
 		res, err := tx.Exec(
-			`INSERT INTO orders (session_id, menu_item_id, quantity, unit_price, note) VALUES (?, ?, ?, ?, ?)`,
-			body.SessionID, body.MenuItemID, body.Quantity, price, body.Note,
+			`INSERT INTO orders (session_id, menu_item_id, quantity, unit_price, note, unit_cost) VALUES (?, ?, ?, ?, ?, ?)`,
+			body.SessionID, body.MenuItemID, body.Quantity, price, body.Note, costSnapshot(h.db, body.MenuItemID),
 		)
 		if err != nil {
 			tx.Rollback()
@@ -640,12 +640,14 @@ func (h *Handler) APIReportData(c *gin.Context) {
 		return
 	}
 
-	var grandTable, grandFnb, grandTotal float64
+	var grandTable, grandFnb, grandTotal, grandCost, grandNet float64
 	var grandSessions int
 	for _, s := range summaries {
 		grandTable += s.TableCharge
 		grandFnb += s.FnbCharge
 		grandTotal += s.Total
+		grandCost += s.Cost
+		grandNet += s.Net
 		grandSessions += s.Sessions
 	}
 
@@ -659,6 +661,8 @@ func (h *Handler) APIReportData(c *gin.Context) {
 			"fnb_charge":   grandFnb,
 			"total":        grandTotal,
 			"sessions":     grandSessions,
+			"cost":         grandCost,
+			"net":          grandNet,
 		},
 	})
 }

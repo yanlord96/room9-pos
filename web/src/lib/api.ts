@@ -53,9 +53,9 @@ type ComboComponentInput = { component_id: number; quantity: number }
 
 export const menuApi = {
   list: () => request<{ items: MenuItem[] }>('/menu'),
-  create: (data: { name: string; category: string; price: number; stock: number; components?: ComboComponentInput[] }) =>
+  create: (data: { name: string; category: string; price: number; stock: number; cost?: number; components?: ComboComponentInput[] }) =>
     request<MenuItem>('/menu', { method: 'POST', body: JSON.stringify(data) }),
-  update: (id: number, data: { name: string; category: string; price: number; is_available: boolean; stock: number; components?: ComboComponentInput[] }) =>
+  update: (id: number, data: { name: string; category: string; price: number; is_available: boolean; stock: number; cost?: number; components?: ComboComponentInput[] }) =>
     request<MenuItem>(`/menu/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   delete: (id: number) =>
     request<{ ok: boolean }>(`/menu/${id}`, { method: 'DELETE' }),
@@ -238,6 +238,7 @@ export type MenuItem = {
   stock: number // -1 = unlimited, 0 = out of stock, >0 = available (derived for combos)
   is_combo: boolean
   components?: MenuComponent[]
+  cost?: number // modal; only returned to admins (combo = sum of ingredients)
 }
 
 export type PoolTable = {
@@ -329,6 +330,8 @@ export type FinancialSummary = {
   fnb_charge: number
   total: number
   sessions: number
+  cost: number // modal F&B; owner (full) view only
+  net: number // pendapatan bersih = total - cost; owner (full) view only
 }
 
 export type Expense = {
@@ -414,5 +417,7 @@ export type ReportData = {
     fnb_charge: number
     total: number
     sessions: number
+    cost: number
+    net: number
   }
 }
