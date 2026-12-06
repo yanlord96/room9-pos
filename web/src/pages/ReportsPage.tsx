@@ -27,6 +27,9 @@ export default function ReportsPage() {
     enabled: !!selectedMonth,
   })
 
+  // Tax columns (PH, PB1) are owner-only, so the tables are 4 columns until unlocked.
+  const cols = fullView ? 6 : 4
+
   const yearOptions = Array.from({ length: 5 }, (_, i) => now.getFullYear() - i)
 
   const handleMonthClick = (periodLabel: string) => {
@@ -96,6 +99,8 @@ export default function ReportsPage() {
             <SummaryCard label="F&B Revenue" value={formatRp(data.grand.fnb_charge)} />
             <SummaryCard label="Total Revenue" value={formatRp(data.grand.total)} highlight />
           </div>
+          {/* Tax summary — owner only (shown after the owner password unlocks the page) */}
+          {fullView && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {data.grand.fnb_charge > 0 && (
               <div className="card p-4 border-orange-900/40 bg-orange-950/20">
@@ -136,6 +141,7 @@ export default function ReportsPage() {
               </div>
             )}
           </div>
+          )}
         </>
       )}
 
@@ -153,22 +159,22 @@ export default function ReportsPage() {
               <th className="px-4 py-3 text-right">Table</th>
               <th className="px-4 py-3 text-right">F&B</th>
               <th className="px-4 py-3 text-right">Total</th>
-              <th className="px-4 py-3 text-right text-yellow-500">PH (10%)</th>
-              <th className="px-4 py-3 text-right text-orange-500">PB1 F&B</th>
+              {fullView && <th className="px-4 py-3 text-right text-yellow-500">PH (10%)</th>}
+              {fullView && <th className="px-4 py-3 text-right text-orange-500">PB1 F&B</th>}
             </tr>
           </thead>
           <tbody>
             {isLoading ? (
               Array.from({ length: 6 }).map((_, i) => (
                 <tr key={i} className="border-b border-gray-800">
-                  {Array.from({ length: 6 }).map((_, j) => (
+                  {Array.from({ length: cols }).map((_, j) => (
                     <td key={j} className="px-4 py-3"><div className="h-4 bg-gray-800 rounded animate-pulse" /></td>
                   ))}
                 </tr>
               ))
             ) : data!.summaries.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-4 py-10 text-center text-gray-600">No data for this period</td>
+                <td colSpan={cols} className="px-4 py-10 text-center text-gray-600">No data for this period</td>
               </tr>
             ) : (
               data!.summaries.map((s) => {
@@ -193,12 +199,16 @@ export default function ReportsPage() {
                     <td className="px-4 py-3 text-gray-300 text-right">{formatRp(s.table_charge)}</td>
                     <td className="px-4 py-3 text-gray-300 text-right">{formatRp(s.fnb_charge)}</td>
                     <td className="px-4 py-3 text-brand-400 font-semibold text-right">{formatRp(s.total)}</td>
-                    <td className="px-4 py-3 text-yellow-400 font-semibold text-right">
-                      {s.table_charge > 0 ? formatRp(calcPB1(s.table_charge)) : '—'}
-                    </td>
-                    <td className="px-4 py-3 text-orange-400 font-semibold text-right">
-                      {s.fnb_charge > 0 ? formatRp(calcPB1(s.fnb_charge)) : '—'}
-                    </td>
+                    {fullView && (
+                      <td className="px-4 py-3 text-yellow-400 font-semibold text-right">
+                        {s.table_charge > 0 ? formatRp(calcPB1(s.table_charge)) : '—'}
+                      </td>
+                    )}
+                    {fullView && (
+                      <td className="px-4 py-3 text-orange-400 font-semibold text-right">
+                        {s.fnb_charge > 0 ? formatRp(calcPB1(s.fnb_charge)) : '—'}
+                      </td>
+                    )}
                   </tr>
                 )
               })
@@ -223,22 +233,22 @@ export default function ReportsPage() {
                 <th className="px-4 py-3 text-right">Table</th>
                 <th className="px-4 py-3 text-right">F&B</th>
                 <th className="px-4 py-3 text-right">Total</th>
-                <th className="px-4 py-3 text-right text-yellow-500">PH (10%)</th>
-                <th className="px-4 py-3 text-right text-orange-500">PB1 F&B</th>
+                {fullView && <th className="px-4 py-3 text-right text-yellow-500">PH (10%)</th>}
+                {fullView && <th className="px-4 py-3 text-right text-orange-500">PB1 F&B</th>}
               </tr>
             </thead>
             <tbody>
               {drillLoading ? (
                 Array.from({ length: 5 }).map((_, i) => (
                   <tr key={i} className="border-b border-gray-800">
-                    {Array.from({ length: 6 }).map((_, j) => (
+                    {Array.from({ length: cols }).map((_, j) => (
                       <td key={j} className="px-4 py-3"><div className="h-4 bg-gray-800 rounded animate-pulse" /></td>
                     ))}
                   </tr>
                 ))
               ) : !drilldown || drilldown.summaries.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-gray-600">Tidak ada transaksi</td>
+                  <td colSpan={cols} className="px-4 py-8 text-center text-gray-600">Tidak ada transaksi</td>
                 </tr>
               ) : (
                 drilldown.summaries.map((s) => (
@@ -249,12 +259,16 @@ export default function ReportsPage() {
                     <td className="px-4 py-3 text-gray-300 text-right">{formatRp(s.table_charge)}</td>
                     <td className="px-4 py-3 text-gray-300 text-right">{formatRp(s.fnb_charge)}</td>
                     <td className="px-4 py-3 text-brand-400 font-semibold text-right">{formatRp(s.total)}</td>
-                    <td className="px-4 py-3 text-yellow-400 font-semibold text-right">
-                      {s.table_charge > 0 ? formatRp(calcPB1(s.table_charge)) : '—'}
-                    </td>
-                    <td className="px-4 py-3 text-orange-400 font-semibold text-right">
-                      {s.fnb_charge > 0 ? formatRp(calcPB1(s.fnb_charge)) : '—'}
-                    </td>
+                    {fullView && (
+                      <td className="px-4 py-3 text-yellow-400 font-semibold text-right">
+                        {s.table_charge > 0 ? formatRp(calcPB1(s.table_charge)) : '—'}
+                      </td>
+                    )}
+                    {fullView && (
+                      <td className="px-4 py-3 text-orange-400 font-semibold text-right">
+                        {s.fnb_charge > 0 ? formatRp(calcPB1(s.fnb_charge)) : '—'}
+                      </td>
+                    )}
                   </tr>
                 ))
               )}
