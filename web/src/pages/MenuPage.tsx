@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { menuApi, type MenuItem } from '@/lib/api'
 import { formatRp } from '@/lib/utils'
+import { useAuth } from '@/hooks/useAuth'
 import { Plus, Pencil, Trash2, X, Check, UtensilsCrossed, Package, Layers } from 'lucide-react'
 
 type ComboRow = { component_id: string; quantity: string }
@@ -12,6 +13,7 @@ type FormState = {
   price: string
   is_available: boolean
   stock: string
+  cost: string
   isCombo: boolean
   components: ComboRow[]
 }
@@ -20,6 +22,7 @@ export default function MenuPage() {
   const qc = useQueryClient()
   const [form, setForm] = useState<FormState | null>(null)
   const [deleteId, setDeleteId] = useState<number | null>(null)
+  const { isAdmin } = useAuth()
 
   const { data, isLoading } = useQuery({ queryKey: ['menu'], queryFn: menuApi.list })
 
@@ -37,6 +40,8 @@ export default function MenuPage() {
         price: Number(form!.price),
         is_available: form!.is_available,
         stock: isCombo ? -1 : form!.stock === '' ? -1 : Number(form!.stock),
+        // Modal is admin-only; a combo's modal is the sum of its ingredients.
+        ...(isAdmin && !isCombo ? { cost: form!.cost === '' ? 0 : Number(form!.cost) } : {}),
         components,
       }
       return form!.id ? menuApi.update(form!.id, payload) : menuApi.create(payload)
@@ -56,7 +61,7 @@ export default function MenuPage() {
     return acc
   }, {})
 
-  const blankForm = (): FormState => ({ name: '', category: '', price: '', is_available: true, stock: '', isCombo: false, components: [] })
+  const blankForm = (): FormState => ({ name: '', category: '', price: '', is_available: true, stock: '', cost: '', isCombo: false, components: [] })
   const editFormState = (item: MenuItem): FormState => ({
     id: item.id,
     name: item.name,
@@ -64,6 +69,7 @@ export default function MenuPage() {
     price: String(item.price),
     is_available: item.is_available,
     stock: item.stock === -1 ? '' : String(item.stock),
+    cost: item.cost ? String(item.cost) : '',
     isCombo: item.is_combo,
     components: (item.components ?? []).map((c) => ({ component_id: String(c.component_id), quantity: String(c.quantity) })),
   })
@@ -119,6 +125,11 @@ export default function MenuPage() {
                     )}
                   </div>
                   <p className="text-sm font-bold text-brand-400">{formatRp(item.price)}</p>
+                  {isAdmin && (
+                    <p className="text-[11px] text-gray-500">
+                      {item.cost ? <>Modal {formatRp(item.cost)} · Untung {formatRp(item.price - item.cost)}</> : 'Modal belum diisi'}
+                    </p>
+                  )}
                   {item.is_combo && item.components && item.components.length > 0 && (
                     <p className="text-[11px] text-gray-500 mt-1 leading-snug">
                       {item.components.map((c) => `${c.quantity}× ${c.name}`).join(', ')}
@@ -160,6 +171,24 @@ export default function MenuPage() {
               <label className="label">Price (IDR) *</label>
               <input className="input" required type="number" min="0" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} />
             </div>
+            {isAdmin && !form.isCombo && (
+              <div>
+                <label className="label">Modal (IDR)</label>
+                <input className="input" type="number" min="0" placeholder="Harga beli / biaya per item" value={form.cost} onChange={(e) => setForm({ ...form, cost: e.target.value })} />
+                {form.cost !== '' && form.price !== '' && (
+                  <p className="text-xs text-gray-500 mt-1">Untung per item: {formatRp(Number(form.price) - Number(form.cost))}</p>
+                )}
+              </div>
+            )}
+            {isAdmin && form.isCombo && (
+              <p className="text-xs text-gray-500">
+                Modal combo = jumlah modal bahan:{' '}
+                {formatRp(form.components.reduce((sum, r) => {
+                  const it = items.find((i) => i.id === Number(r.component_id))
+                  return sum + (it?.cost ?? 0) * (Number(r.quantity) || 1)
+                }, 0))}
+              </p>
+            )}
 
             {/* Combo toggle */}
             <label className="flex items-center gap-2 cursor-pointer">

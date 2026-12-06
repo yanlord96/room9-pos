@@ -26,6 +26,7 @@ type MenuItem struct {
 	IsAvailable bool            `json:"is_available"`
 	Stock       int             `json:"stock"` // -1 = unlimited, 0 = out of stock, >0 = available
 	IsCombo     bool            `json:"is_combo"`
+	Cost        *float64        `json:"cost,omitempty"` // modal; admins only (combo = sum of ingredients)
 	Components  []MenuComponent `json:"components,omitempty"`
 }
 
@@ -84,6 +85,8 @@ type FinancialSummary struct {
 	FnbCharge   float64 `json:"fnb_charge"`
 	Total       float64 `json:"total"`
 	Sessions    int     `json:"sessions"`
+	Cost        float64 `json:"cost"` // modal F&B; only filled in the owner (full) view
+	Net         float64 `json:"net"`  // total - cost; only filled in the owner (full) view
 }
 
 type WalkinOrder struct {

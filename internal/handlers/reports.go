@@ -23,9 +23,13 @@ func fetchSummaries(db *sql.DB, period string, year, month int, full bool) ([]mo
 	// When not full: hide every 5th transaction (id % 5 == 0) → shows ~80%
 	sFilter := "AND s.id % 5 != 0"
 	wFilter := "AND w.id % 5 != 0"
+	// Modal F&B (cost) is owner-only, so it is only computed in the full view.
+	sCost, wCost := "0", "0"
 	if full {
 		sFilter = ""
 		wFilter = ""
+		sCost = "(SELECT COALESCE(SUM(o.quantity * " + unitCostSQL("o") + "), 0) FROM orders o WHERE o.session_id = s.id)"
+		wCost = "(SELECT COALESCE(SUM(wi.quantity * " + unitCostSQL("wi") + "), 0) FROM walkin_order_items wi WHERE wi.order_id = w.id)"
 	}
 
 	switch period {
@@ -33,71 +37,71 @@ func fetchSummaries(db *sql.DB, period string, year, month int, full bool) ([]mo
 		query = fmt.Sprintf(`
 			SELECT strftime('%%d', dt, 'localtime'),
 			       COALESCE(SUM(tc),0), COALESCE(SUM(fc),0),
-			       COALESCE(SUM(tot),0), COUNT(*)
+			       COALESCE(SUM(tot),0), COUNT(*), COALESCE(SUM(cost),0)
 			FROM (
-			  SELECT ended_at AS dt, table_charge AS tc, fnb_charge AS fc, total_amount AS tot
+			  SELECT ended_at AS dt, table_charge AS tc, fnb_charge AS fc, total_amount AS tot, %s AS cost
 			  FROM sessions s WHERE s.status='completed' %s
 			    AND strftime('%%Y', ended_at, 'localtime') = ?
 			    AND strftime('%%m', ended_at, 'localtime') = ?
 			  UNION ALL
-			  SELECT created_at AS dt, 0 AS tc, total AS fc, total AS tot
+			  SELECT created_at AS dt, 0 AS tc, total AS fc, total AS tot, %s AS cost
 			  FROM walkin_orders w WHERE 1=1 %s
 			  AND strftime('%%Y', created_at, 'localtime') = ?
 			    AND strftime('%%m', created_at, 'localtime') = ?
 			)
 			GROUP BY 1 ORDER BY 1
-		`, sFilter, wFilter)
+		`, sCost, sFilter, wCost, wFilter)
 		args = []interface{}{y, m, y, m}
 	case "weekly":
 		query = fmt.Sprintf(`
 			SELECT 'Week ' || strftime('%%W', dt, 'localtime'),
 			       COALESCE(SUM(tc),0), COALESCE(SUM(fc),0),
-			       COALESCE(SUM(tot),0), COUNT(*)
+			       COALESCE(SUM(tot),0), COUNT(*), COALESCE(SUM(cost),0)
 			FROM (
-			  SELECT ended_at AS dt, table_charge AS tc, fnb_charge AS fc, total_amount AS tot
+			  SELECT ended_at AS dt, table_charge AS tc, fnb_charge AS fc, total_amount AS tot, %s AS cost
 			  FROM sessions s WHERE s.status='completed' %s
 			    AND strftime('%%Y', ended_at, 'localtime') = ?
 			    AND strftime('%%m', ended_at, 'localtime') = ?
 			  UNION ALL
-			  SELECT created_at AS dt, 0 AS tc, total AS fc, total AS tot
+			  SELECT created_at AS dt, 0 AS tc, total AS fc, total AS tot, %s AS cost
 			  FROM walkin_orders w WHERE 1=1 %s
 			    AND strftime('%%Y', created_at, 'localtime') = ?
 			    AND strftime('%%m', created_at, 'localtime') = ?
 			)
 			GROUP BY 1 ORDER BY 1
-		`, sFilter, wFilter)
+		`, sCost, sFilter, wCost, wFilter)
 		args = []interface{}{y, m, y, m}
 	case "monthly":
 		query = fmt.Sprintf(`
 			SELECT strftime('%%m', dt, 'localtime'),
 			       COALESCE(SUM(tc),0), COALESCE(SUM(fc),0),
-			       COALESCE(SUM(tot),0), COUNT(*)
+			       COALESCE(SUM(tot),0), COUNT(*), COALESCE(SUM(cost),0)
 			FROM (
-			  SELECT ended_at AS dt, table_charge AS tc, fnb_charge AS fc, total_amount AS tot
+			  SELECT ended_at AS dt, table_charge AS tc, fnb_charge AS fc, total_amount AS tot, %s AS cost
 			  FROM sessions s WHERE s.status='completed' %s
 			    AND strftime('%%Y', ended_at, 'localtime') = ?
 			  UNION ALL
-			  SELECT created_at AS dt, 0 AS tc, total AS fc, total AS tot
+			  SELECT created_at AS dt, 0 AS tc, total AS fc, total AS tot, %s AS cost
 			  FROM walkin_orders w WHERE 1=1 %s
 			    AND strftime('%%Y', created_at, 'localtime') = ?
 			)
 			GROUP BY 1 ORDER BY 1
-		`, sFilter, wFilter)
+		`, sCost, sFilter, wCost, wFilter)
 		args = []interface{}{y, y}
 	case "yearly":
 		query = fmt.Sprintf(`
 			SELECT strftime('%%Y', dt, 'localtime'),
 			       COALESCE(SUM(tc),0), COALESCE(SUM(fc),0),
-			       COALESCE(SUM(tot),0), COUNT(*)
+			       COALESCE(SUM(tot),0), COUNT(*), COALESCE(SUM(cost),0)
 			FROM (
-			  SELECT ended_at AS dt, table_charge AS tc, fnb_charge AS fc, total_amount AS tot
+			  SELECT ended_at AS dt, table_charge AS tc, fnb_charge AS fc, total_amount AS tot, %s AS cost
 			  FROM sessions s WHERE s.status='completed' %s
 			  UNION ALL
-			  SELECT created_at AS dt, 0 AS tc, total AS fc, total AS tot
+			  SELECT created_at AS dt, 0 AS tc, total AS fc, total AS tot, %s AS cost
 			  FROM walkin_orders w WHERE 1=1 %s
 			)
 			GROUP BY 1 ORDER BY 1
-		`, sFilter, wFilter)
+		`, sCost, sFilter, wCost, wFilter)
 	default:
 		return nil, nil
 	}
@@ -112,7 +116,10 @@ func fetchSummaries(db *sql.DB, period string, year, month int, full bool) ([]mo
 	for rows.Next() {
 		var s models.FinancialSummary
 		var raw string
-		rows.Scan(&raw, &s.TableCharge, &s.FnbCharge, &s.Total, &s.Sessions)
+		rows.Scan(&raw, &s.TableCharge, &s.FnbCharge, &s.Total, &s.Sessions, &s.Cost)
+		if full {
+			s.Net = s.Total - s.Cost
+		}
 		switch period {
 		case "daily":
 			s.Period = raw

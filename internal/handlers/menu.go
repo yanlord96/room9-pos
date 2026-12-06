@@ -10,7 +10,7 @@ import (
 )
 
 func (h *Handler) APIMenuList(c *gin.Context) {
-	rows, err := h.db.Query(`SELECT id, name, category, price, is_available, stock FROM menu_items ORDER BY category, name`)
+	rows, err := h.db.Query(`SELECT id, name, category, price, is_available, stock, cost FROM menu_items ORDER BY category, name`)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -18,12 +18,25 @@ func (h *Handler) APIMenuList(c *gin.Context) {
 	defer rows.Close()
 
 	items := []models.MenuItem{}
+	costs := []float64{}
 	for rows.Next() {
 		var item models.MenuItem
-		rows.Scan(&item.ID, &item.Name, &item.Category, &item.Price, &item.IsAvailable, &item.Stock)
+		var cost float64
+		rows.Scan(&item.ID, &item.Name, &item.Category, &item.Price, &item.IsAvailable, &item.Stock, &cost)
 		items = append(items, item)
+		costs = append(costs, cost)
 	}
+	rows.Close()
 	applyComboInfo(h.db, items) // fill combo flag + derived stock for composite items
+	if isAdmin(c) {
+		for i := range items {
+			cost := costs[i]
+			if items[i].IsCombo {
+				cost, _ = itemCost(h.db, items[i].ID)
+			}
+			items[i].Cost = &cost
+		}
+	}
 	c.JSON(http.StatusOK, gin.H{"items": items})
 }
 
@@ -33,6 +46,7 @@ func (h *Handler) APIMenuCreate(c *gin.Context) {
 		Category   string           `json:"category" binding:"required"`
 		Price      float64          `json:"price" binding:"required"`
 		Stock      int              `json:"stock"`
+		Cost       *float64         `json:"cost"`
 		Components []comboComponent `json:"components"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
@@ -47,9 +61,15 @@ func (h *Handler) APIMenuCreate(c *gin.Context) {
 		body.Stock = -1
 	}
 
+	// Only admins set modal; a combo's modal comes from its ingredients.
+	cost := 0.0
+	if isAdmin(c) && body.Cost != nil && *body.Cost > 0 && len(body.Components) == 0 {
+		cost = *body.Cost
+	}
+
 	tx, _ := h.db.Begin()
-	res, err := tx.Exec(`INSERT INTO menu_items (name, category, price, stock) VALUES (?, ?, ?, ?)`,
-		body.Name, body.Category, body.Price, body.Stock)
+	res, err := tx.Exec(`INSERT INTO menu_items (name, category, price, stock, cost) VALUES (?, ?, ?, ?, ?)`,
+		body.Name, body.Category, body.Price, body.Stock, cost)
 	if err != nil {
 		tx.Rollback()
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create item"})
@@ -72,6 +92,7 @@ func (h *Handler) APIMenuUpdate(c *gin.Context) {
 		Price       float64          `json:"price" binding:"required"`
 		IsAvailable bool             `json:"is_available"`
 		Stock       int              `json:"stock"`
+		Cost        *float64         `json:"cost"`
 		Components  []comboComponent `json:"components"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
@@ -106,6 +127,12 @@ func (h *Handler) APIMenuUpdate(c *gin.Context) {
 		return
 	}
 	saveComponents(tx, idInt, body.Components) // replaces existing ingredient links
+	// Only admins change modal; staff edits leave it as is. A combo has no own modal.
+	if len(body.Components) > 0 {
+		tx.Exec(`UPDATE menu_items SET cost=0 WHERE id=?`, id)
+	} else if isAdmin(c) && body.Cost != nil && *body.Cost >= 0 {
+		tx.Exec(`UPDATE menu_items SET cost=? WHERE id=?`, *body.Cost, id)
+	}
 	tx.Commit()
 
 	items := []models.MenuItem{{ID: idInt, Name: body.Name, Category: body.Category, Price: body.Price, IsAvailable: body.IsAvailable, Stock: body.Stock}}
