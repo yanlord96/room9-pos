@@ -125,6 +125,8 @@ func main() {
 				admin.DELETE("/users/:id", h.APIUserDelete)
 				admin.GET("/settings", h.APISettingsGet)
 				admin.PUT("/settings", h.APISettingsUpdate)
+				admin.GET("/targets", h.APITargets)
+				admin.PUT("/targets", h.APITargetsUpdate)
 			}
 		}
 	}

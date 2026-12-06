@@ -188,7 +188,27 @@ export const analyticsApi = {
     request<AnalyticsData>(`/analytics?year=${year}&month=${month}`),
 }
 
+// ── Targets ───────────────────────────────────────────────────────────────────
+export const targetsApi = {
+  get: (year: number, month: number) =>
+    request<TargetData>(`/targets?year=${year}&month=${month}`),
+  update: (password: string, targets: TargetTier[]) =>
+    request<{ targets: TargetTier[] }>('/targets', { method: 'PUT', body: JSON.stringify({ password, targets }) }),
+}
+
 // ── Types ─────────────────────────────────────────────────────────────────────
+export type TargetTier = { hours: number; fnb: number; bonus: number }
+
+export type TargetData = {
+  year: number
+  month: number
+  targets: TargetTier[]
+  hours: number
+  fnb: number
+  achieved: boolean[]
+  bonus_total: number
+}
+
 export type User = {
   id: number
   username: string
