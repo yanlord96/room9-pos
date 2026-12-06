@@ -4,6 +4,7 @@ import { targetsApi, type TargetTier, type TargetData } from '@/lib/api'
 import { formatRp, MONTH_NAMES } from '@/lib/utils'
 import { Target as TargetIcon, Clock, UtensilsCrossed, Gift, CheckCircle2, Lock, Pencil, X, Eye, EyeOff } from 'lucide-react'
 
+const MASK = '••••••'
 const fmtHours = (h: number) => `${h.toLocaleString('id-ID', { maximumFractionDigits: 1 })} jam`
 
 export default function TargetsPage() {
@@ -11,6 +12,9 @@ export default function TargetsPage() {
   const [year, setYear] = useState(now.getFullYear())
   const [month, setMonth] = useState(now.getMonth() + 1)
   const [editing, setEditing] = useState(false)
+  // Hide mode: masks goals and raw figures (shows % progress only) so the page can be
+  // screenshotted for workers without revealing the targets or shop revenue.
+  const [hidden, setHidden] = useState(false)
 
   const { data, isLoading } = useQuery({
     queryKey: ['targets', year, month],
@@ -26,9 +30,20 @@ export default function TargetsPage() {
           <h1 className="text-xl font-semibold text-white">Target</h1>
           <p className="text-sm text-gray-500">Target bulanan & bonus pekerja</p>
         </div>
-        <button onClick={() => setEditing(true)} className="btn-secondary btn-sm" disabled={!data}>
-          <Pencil className="h-4 w-4" /> Atur Target
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setHidden((v) => !v)}
+            className={`p-2 rounded-lg transition-colors ${hidden ? 'bg-brand-600/20 text-brand-400 hover:bg-brand-600/30' : 'btn-ghost text-gray-400 hover:text-white'}`}
+            title={hidden ? 'Tampilkan angka target' : 'Sembunyikan angka target'}
+          >
+            {hidden ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+          </button>
+          {!hidden && (
+            <button onClick={() => setEditing(true)} className="btn-secondary btn-sm" disabled={!data}>
+              <Pencil className="h-4 w-4" /> Atur Target
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="card p-4 flex flex-wrap gap-3">
@@ -53,14 +68,14 @@ export default function TargetsPage() {
       ) : (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <StatCard icon={Clock} label="Jam meja terjual" value={fmtHours(data.hours)} />
-            <StatCard icon={UtensilsCrossed} label="Revenue F&B" value={formatRp(data.fnb)} />
+            <StatCard icon={Clock} label="Jam meja terjual" value={hidden ? MASK : fmtHours(data.hours)} />
+            <StatCard icon={UtensilsCrossed} label="Revenue F&B" value={hidden ? MASK : formatRp(data.fnb)} />
             <StatCard icon={Gift} label="Bonus per pekerja" value={formatRp(data.bonus_total)} highlight />
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
             {data.targets.map((t, i) => (
-              <TierCard key={i} index={i} tier={t} data={data} />
+              <TierCard key={i} index={i} tier={t} data={data} hidden={hidden} />
             ))}
           </div>
 
@@ -81,7 +96,7 @@ export default function TargetsPage() {
   )
 }
 
-function TierCard({ index, tier, data }: { index: number; tier: TargetTier; data: TargetData }) {
+function TierCard({ index, tier, data, hidden }: { index: number; tier: TargetTier; data: TargetData; hidden: boolean }) {
   const achieved = data.achieved[index]
   const hoursPct = Math.min(100, tier.hours > 0 ? (data.hours / tier.hours) * 100 : 0)
   const fnbPct = Math.min(100, tier.fnb > 0 ? (data.fnb / tier.fnb) * 100 : 100)
@@ -108,20 +123,20 @@ function TierCard({ index, tier, data }: { index: number; tier: TargetTier; data
         <p className="text-xs text-gray-500">Total s/d target ini: {formatRp(cumulative)}</p>
       </div>
 
-      <Progress label="Jam meja" current={fmtHours(data.hours)} goal={fmtHours(tier.hours)} pct={hoursPct} />
+      <Progress label="Jam meja" current={fmtHours(data.hours)} goal={fmtHours(tier.hours)} pct={hoursPct} hidden={hidden} />
       {tier.fnb > 0 && (
-        <Progress label="Revenue F&B" current={formatRp(data.fnb)} goal={formatRp(tier.fnb)} pct={fnbPct} />
+        <Progress label="Revenue F&B" current={formatRp(data.fnb)} goal={formatRp(tier.fnb)} pct={fnbPct} hidden={hidden} />
       )}
     </div>
   )
 }
 
-function Progress({ label, current, goal, pct }: { label: string; current: string; goal: string; pct: number }) {
+function Progress({ label, current, goal, pct, hidden }: { label: string; current: string; goal: string; pct: number; hidden: boolean }) {
   return (
     <div className="space-y-1.5">
       <div className="flex justify-between text-xs">
         <span className="text-gray-400">{label}</span>
-        <span className="text-gray-300">{current} / {goal}</span>
+        <span className="text-gray-300">{hidden ? `${Math.floor(pct)}%` : `${current} / ${goal}`}</span>
       </div>
       <div className="h-2 rounded-full bg-gray-800 overflow-hidden">
         <div
