@@ -1,7 +1,7 @@
 import { NavLink, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard, Users, UtensilsCrossed,
-  Table2, BarChart3, LogOut, Circle, CreditCard, ShieldCheck, Tv2, Wallet, ShoppingBag, TrendingUp,
+  Table2, BarChart3, LogOut, Circle, CreditCard, ShieldCheck, Tv2, Wallet, ShoppingBag, TrendingUp, Target,
 } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
 import { useQueryClient, useMutation } from '@tanstack/react-query'
@@ -22,6 +22,7 @@ const adminNav = [
   { to: '/expenses', label: 'Expenses', icon: Wallet },
   { to: '/reports', label: 'Reports', icon: BarChart3 },
   { to: '/analytics', label: 'Analytics', icon: TrendingUp },
+  { to: '/targets', label: 'Target', icon: Target },
   { to: '/users', label: 'Users', icon: ShieldCheck },
 ]
 

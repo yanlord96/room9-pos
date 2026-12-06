@@ -14,6 +14,7 @@ import ReportsPage from '@/pages/ReportsPage'
 import AnalyticsPage from '@/pages/AnalyticsPage'
 import PaymentsPage from '@/pages/PaymentsPage'
 import UsersPage from '@/pages/UsersPage'
+import TargetsPage from '@/pages/TargetsPage'
 import TableDisplayPage from '@/pages/TableDisplayPage'
 import ExpensesPage from '@/pages/ExpensesPage'
 import KitchenTicketPage from '@/pages/KitchenTicketPage'
@@ -45,6 +46,7 @@ export default function App() {
             <Route path="/reports" element={<AdminRoute><ReportsPage /></AdminRoute>} />
             <Route path="/analytics" element={<AdminRoute><AnalyticsPage /></AdminRoute>} />
             <Route path="/expenses" element={<AdminRoute><ExpensesPage /></AdminRoute>} />
+            <Route path="/targets" element={<AdminRoute><TargetsPage /></AdminRoute>} />
             <Route path="/users" element={<AdminRoute><UsersPage /></AdminRoute>} />
           </Route>
         </Route>
