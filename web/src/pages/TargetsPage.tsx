@@ -65,7 +65,7 @@ export default function TargetsPage() {
           </div>
 
           <p className="text-xs text-gray-500">
-            Target 1 & 2 dihitung dari jam meja terjual. Target 3 butuh jam meja <em>dan</em> revenue F&B (meja + walk-in).
+            Setiap target butuh jam meja terjual <em>dan</em> revenue F&B (meja + walk-in); target F&B 0 berarti hanya jam meja yang dihitung.
             Bonus bertumpuk dan setiap target harus melewati target sebelumnya. Hanya sesi yang sudah selesai yang dihitung.
           </p>
         </>
@@ -83,7 +83,6 @@ export default function TargetsPage() {
 
 function TierCard({ index, tier, data }: { index: number; tier: TargetTier; data: TargetData }) {
   const achieved = data.achieved[index]
-  const isLast = index === 2
   const hoursPct = Math.min(100, tier.hours > 0 ? (data.hours / tier.hours) * 100 : 0)
   const fnbPct = Math.min(100, tier.fnb > 0 ? (data.fnb / tier.fnb) * 100 : 100)
   const cumulative = data.targets.slice(0, index + 1).reduce((s, t) => s + t.bonus, 0)
@@ -110,7 +109,7 @@ function TierCard({ index, tier, data }: { index: number; tier: TargetTier; data
       </div>
 
       <Progress label="Jam meja" current={fmtHours(data.hours)} goal={fmtHours(tier.hours)} pct={hoursPct} />
-      {isLast && (
+      {tier.fnb > 0 && (
         <Progress label="Revenue F&B" current={formatRp(data.fnb)} goal={formatRp(tier.fnb)} pct={fnbPct} />
       )}
     </div>
@@ -184,12 +183,10 @@ function EditTargetsModal({ initial, onClose }: { initial: TargetTier[]; onClose
                 <label className="label">Bonus (Rp)</label>
                 <input type="number" min={0} step={1000} className="input w-full" value={t.bonus} onChange={(e) => set(i, 'bonus', e.target.value)} />
               </div>
-              {i === 2 && (
-                <div className="col-span-2">
-                  <label className="label">Revenue F&B (Rp)</label>
-                  <input type="number" min={0} step={10000} className="input w-full" value={t.fnb} onChange={(e) => set(i, 'fnb', e.target.value)} />
-                </div>
-              )}
+              <div className="col-span-2">
+                <label className="label">Revenue F&B (Rp) — isi 0 jika tidak ada target F&B</label>
+                <input type="number" min={0} step={10000} className="input w-full" value={t.fnb} onChange={(e) => set(i, 'fnb', e.target.value)} />
+              </div>
             </div>
           </div>
         ))}
