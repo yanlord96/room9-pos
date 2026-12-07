@@ -113,6 +113,7 @@ func main() {
 				admin.POST("/reports/verify", h.APIReportsVerify)
 				admin.DELETE("/payments/session/:id", h.APIDeleteSession)
 				admin.DELETE("/payments/walkin/:id", h.APIDeleteWalkin)
+				admin.PUT("/payments/:type/:id/method", h.APIPaymentMethodUpdate)
 				admin.GET("/charts", h.APICharts)
 				admin.GET("/analytics", h.APIAnalytics)
 				admin.GET("/expenses", h.APIExpenseList)
