@@ -1,10 +1,28 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { expensesApi } from '@/lib/api'
+import { expensesApi, type Expense } from '@/lib/api'
 import { formatRp, MONTH_NAMES } from '@/lib/utils'
-import { Plus, Pencil, Trash2, X, Check, Receipt } from 'lucide-react'
+import { Plus, Pencil, Trash2, X, Check, Receipt, ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react'
 
 const CATEGORIES = ['Utilities', 'Supplies', 'Maintenance', 'Salary', 'Rent', 'Other']
+
+type SortKey = 'date' | 'category' | 'description' | 'by' | 'amount'
+type Sort = { key: SortKey; dir: 'asc' | 'desc' }
+
+const sortValue: Record<SortKey, (e: Expense) => string | number> = {
+  date: (e) => e.expense_date,
+  category: (e) => e.category.toLowerCase(),
+  description: (e) => e.description.toLowerCase(),
+  by: (e) => (e.created_name ?? '').toLowerCase(),
+  amount: (e) => e.amount,
+}
+
+// expense_date comes back as "2026-11-25T00:00:00Z"; show it as a plain calendar date.
+function formatExpenseDate(raw: string): string {
+  const [y, m, d] = raw.slice(0, 10).split('-').map(Number)
+  if (!y || !m || !d) return raw
+  return new Date(y, m - 1, d).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })
+}
 
 type FormState = {
   id?: number
@@ -21,6 +39,7 @@ export default function ExpensesPage() {
   const [month, setMonth] = useState(now.getMonth() + 1)
   const [form, setForm] = useState<FormState | null>(null)
   const [deleteId, setDeleteId] = useState<number | null>(null)
+  const [sort, setSort] = useState<Sort>({ key: 'date', dir: 'desc' })
 
   const { data, isLoading } = useQuery({
     queryKey: ['expenses', year, month],
@@ -47,6 +66,20 @@ export default function ExpensesPage() {
   })
 
   const expenses = data?.expenses ?? []
+  const sorted = [...expenses].sort((a, b) => {
+    const va = sortValue[sort.key](a)
+    const vb = sortValue[sort.key](b)
+    const cmp = va < vb ? -1 : va > vb ? 1 : b.id - a.id // ties: newest entry first
+    return sort.dir === 'asc' ? cmp : -cmp
+  })
+  // Click a header to sort by it; click again to flip direction. Text columns start A→Z,
+  // date and amount start newest/largest first.
+  const toggleSort = (key: SortKey) =>
+    setSort((cur) =>
+      cur.key === key
+        ? { key, dir: cur.dir === 'asc' ? 'desc' : 'asc' }
+        : { key, dir: key === 'date' || key === 'amount' ? 'desc' : 'asc' },
+    )
   const total = data?.total ?? 0
   const yearOptions = Array.from({ length: 5 }, (_, i) => now.getFullYear() - i)
 
@@ -103,11 +136,11 @@ export default function ExpensesPage() {
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-gray-800 text-xs text-gray-500 uppercase tracking-wide">
-              <th className="px-4 py-3 text-left">Date</th>
-              <th className="px-4 py-3 text-left">Category</th>
-              <th className="px-4 py-3 text-left">Description</th>
-              <th className="px-4 py-3 text-left">By</th>
-              <th className="px-4 py-3 text-right">Amount</th>
+              <SortHeader label="Date" k="date" sort={sort} onSort={toggleSort} />
+              <SortHeader label="Category" k="category" sort={sort} onSort={toggleSort} />
+              <SortHeader label="Description" k="description" sort={sort} onSort={toggleSort} />
+              <SortHeader label="By" k="by" sort={sort} onSort={toggleSort} />
+              <SortHeader label="Amount" k="amount" sort={sort} onSort={toggleSort} align="right" />
               <th className="px-4 py-3" />
             </tr>
           </thead>
@@ -128,9 +161,9 @@ export default function ExpensesPage() {
                 </td>
               </tr>
             ) : (
-              expenses.map((e) => (
+              sorted.map((e) => (
                 <tr key={e.id} className="border-b border-gray-800 last:border-0 hover:bg-gray-800/30 transition-colors">
-                  <td className="px-4 py-3 text-gray-400 text-sm">{e.expense_date}</td>
+                  <td className="px-4 py-3 text-gray-400 text-sm whitespace-nowrap">{formatExpenseDate(e.expense_date)}</td>
                   <td className="px-4 py-3">
                     <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-gray-800 text-gray-300">
                       {e.category}
@@ -142,7 +175,7 @@ export default function ExpensesPage() {
                   <td className="px-4 py-3">
                     <div className="flex items-center justify-end gap-1">
                       <button
-                        onClick={() => setForm({ id: e.id, amount: String(e.amount), category: e.category, description: e.description, expense_date: e.expense_date })}
+                        onClick={() => setForm({ id: e.id, amount: String(e.amount), category: e.category, description: e.description, expense_date: e.expense_date.slice(0, 10) })}
                         className="btn-ghost btn-sm p-1.5"
                       >
                         <Pencil className="h-3.5 w-3.5" />
@@ -226,5 +259,28 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
         {children}
       </div>
     </div>
+  )
+}
+
+function SortHeader({ label, k, sort, onSort, align = 'left' }: {
+  label: string
+  k: SortKey
+  sort: Sort
+  onSort: (k: SortKey) => void
+  align?: 'left' | 'right'
+}) {
+  const active = sort.key === k
+  const Icon = !active ? ArrowUpDown : sort.dir === 'asc' ? ArrowUp : ArrowDown
+  return (
+    <th className={`px-4 py-3 ${align === 'right' ? 'text-right' : 'text-left'}`} aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+      <button
+        type="button"
+        onClick={() => onSort(k)}
+        className={`inline-flex items-center gap-1 uppercase tracking-wide hover:text-gray-200 transition-colors ${active ? 'text-gray-200' : ''}`}
+      >
+        {label}
+        <Icon className={`h-3 w-3 ${active ? '' : 'opacity-40'}`} />
+      </button>
+    </th>
   )
 }
