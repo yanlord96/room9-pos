@@ -87,7 +87,8 @@ export const settingsApi = {
 // ── Bookings ──────────────────────────────────────────────────────────────────
 export const bookingsApi = {
   page: () => request<BookingPageData>('/bookings'),
-  start: (data: { table_id: number; customer_id: number; billing_type: 'open' | 'fixed'; duration_minutes: number; price_tier: number }) =>
+  // customer_id may be 0 when seating from the waiting list (waitlist_id); the server then books that entry's customer.
+  start: (data: { table_id: number; customer_id: number; waitlist_id?: number; billing_type: 'open' | 'fixed'; duration_minutes: number; price_tier: number }) =>
     request<{ session_id: number }>('/bookings/start', {
       method: 'POST',
       body: JSON.stringify(data),
@@ -198,7 +199,28 @@ export const targetsApi = {
     request<{ targets: TargetTier[] }>('/targets', { method: 'PUT', body: JSON.stringify({ password, targets }) }),
 }
 
+// ── Waiting list ──────────────────────────────────────────────────────────────
+export const waitlistApi = {
+  list: () => request<{ entries: WaitlistEntry[] }>('/waitlist'),
+  add: (data: { name: string; phone: string; customer_id?: number; party_size?: number; pref_table_id?: number; pref_tier?: number; note?: string }) =>
+    request<{ id: number }>('/waitlist', { method: 'POST', body: JSON.stringify(data) }),
+  remove: (id: number) => request<{ ok: boolean }>(`/waitlist/${id}`, { method: 'DELETE' }),
+}
+
 // ── Types ─────────────────────────────────────────────────────────────────────
+export type WaitlistEntry = {
+  id: number
+  name: string
+  phone: string
+  customer_id: number | null
+  party_size: number
+  pref_table_id: number | null
+  pref_table_name: string
+  pref_tier: number | null // 1–3, price tier
+  note: string
+  created_at: string
+}
+
 export type TargetTier = { table: number; fnb: number; bonus: number } // table = table revenue goal (Rp)
 
 export type TargetData = {

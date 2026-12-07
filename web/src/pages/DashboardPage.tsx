@@ -1,16 +1,19 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
-import { dashboardApi, bookingsApi, type PoolTable, type Customer, type Session } from '@/lib/api'
+import { dashboardApi, bookingsApi, waitlistApi, type PoolTable, type Customer, type Session, type WaitlistEntry } from '@/lib/api'
+import WaitingList from '@/components/WaitingList'
 import { formatRp } from '@/lib/utils'
 import { useSessionTimer } from '@/hooks/useSessionTimer'
 import { useAuth } from '@/hooks/useAuth'
-import { Activity, Table2, TrendingUp, Users, Play, X, Clock, Check } from 'lucide-react'
+import { Activity, Table2, TrendingUp, Users, Play, X, Clock, Check, Hourglass } from 'lucide-react'
 
 export default function DashboardPage() {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const [startModal, setStartModal] = useState<PoolTable | null>(null)
+  // Set when the booking is started from the waiting list's Seat button.
+  const [seatEntry, setSeatEntry] = useState<WaitlistEntry | null>(null)
 
   const { data: stats } = useQuery({
     queryKey: ['dashboard'],
@@ -26,26 +29,37 @@ export default function DashboardPage() {
     refetchInterval: 10_000,
   })
 
+  const { data: waitlist } = useQuery({
+    queryKey: ['waitlist'],
+    queryFn: waitlistApi.list,
+    staleTime: 0,
+    refetchInterval: 10_000,
+  })
+
   const start = useMutation({
-    mutationFn: (vars: { tableId: number; customerId: number; billingType: 'open' | 'fixed'; durationMinutes: number; priceTier: number }) =>
-      bookingsApi.start({ table_id: vars.tableId, customer_id: vars.customerId, billing_type: vars.billingType, duration_minutes: vars.durationMinutes, price_tier: vars.priceTier }),
+    mutationFn: (vars: { tableId: number; customerId: number; waitlistId?: number; billingType: 'open' | 'fixed'; durationMinutes: number; priceTier: number }) =>
+      bookingsApi.start({ table_id: vars.tableId, customer_id: vars.customerId, waitlist_id: vars.waitlistId, billing_type: vars.billingType, duration_minutes: vars.durationMinutes, price_tier: vars.priceTier }),
     onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ['bookings'] })
       qc.invalidateQueries({ queryKey: ['dashboard'] })
+      qc.invalidateQueries({ queryKey: ['waitlist'] })
       navigate(`/bookings/${res.session_id}`)
     },
   })
 
   const { isAdmin } = useAuth()
   const sessionByTable = new Map((booking?.active_sessions ?? []).map((s) => [s.table_id, s]))
+  const freeTables = (booking?.tables ?? []).filter((t) => !sessionByTable.has(t.id))
+  const closeStart = () => { setStartModal(null); setSeatEntry(null); start.reset() }
 
   return (
     <div className="p-6 space-y-6">
       {/* Stats */}
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className={`grid grid-cols-2 gap-3 ${isAdmin ? 'xl:grid-cols-5' : 'xl:grid-cols-4'}`}>
         <StatCard label="Active Sessions" value={stats?.active_sessions ?? '—'} icon={Activity} color="text-yellow-400" bg="bg-yellow-900/20" />
         <StatCard label="Available Tables" value={stats ? `${stats.available_tables} / ${stats.total_tables}` : '—'} icon={Table2} color="text-green-400" bg="bg-green-900/20" />
         {isAdmin && <StatCard label="Today's Revenue" value={stats ? formatRp(Math.ceil(stats.today_revenue / 1000) * 1000) : '—'} icon={TrendingUp} color="text-brand-400" bg="bg-brand-900/20" />}
+        <StatCard label="Waiting" value={waitlist?.entries.length ?? '—'} icon={Hourglass} color="text-orange-400" bg="bg-orange-900/20" />
         <StatCard label="Customers" value={booking?.customers.length ?? '—'} icon={Users} color="text-purple-400" bg="bg-purple-900/20" />
       </div>
 
@@ -66,7 +80,7 @@ export default function DashboardPage() {
                   table={table}
                   session={session}
                   showMoney={isAdmin}
-                  onClick={() => session ? navigate(`/bookings/${session.id}`) : setStartModal(table)}
+                  onClick={() => session ? navigate(`/bookings/${session.id}`) : (setSeatEntry(null), setStartModal(table))}
                 />
               )
             })}
@@ -74,15 +88,27 @@ export default function DashboardPage() {
         )}
       </div>
 
+      {/* Waiting list */}
+      <WaitingList
+        tables={booking?.tables ?? []}
+        freeTables={freeTables}
+        customers={booking?.customers ?? []}
+        priceLabels={booking?.price_labels ?? []}
+        onSeat={(entry, table) => { setSeatEntry(entry); setStartModal(table) }}
+      />
+
       {startModal && (
         <StartModal
+          key={`${startModal.id}-${seatEntry?.id ?? 0}`}
           table={startModal}
           customers={booking?.customers ?? []}
           priceLabels={booking?.price_labels ?? []}
+          seatEntry={seatEntry}
           isPending={start.isPending}
           error={start.error?.message}
-          onStart={(customerId, billingType, durationMinutes, priceTier) => start.mutate({ tableId: startModal.id, customerId, billingType, durationMinutes, priceTier })}
-          onClose={() => setStartModal(null)}
+          onStart={(customerId, billingType, durationMinutes, priceTier) =>
+            start.mutate({ tableId: startModal.id, customerId, waitlistId: seatEntry?.id, billingType, durationMinutes, priceTier })}
+          onClose={closeStart}
         />
       )}
     </div>
@@ -157,16 +183,17 @@ function TableCard({ table, session, onClick, showMoney }: {
   )
 }
 
-function StartModal({ table, customers, priceLabels, isPending, error, onStart, onClose }: {
+function StartModal({ table, customers, priceLabels, seatEntry, isPending, error, onStart, onClose }: {
   table: PoolTable
   customers: Customer[]
   priceLabels: string[]
+  seatEntry?: WaitlistEntry | null // seating from the waiting list: customer is fixed
   isPending: boolean
   error?: string
   onStart: (customerId: number, billingType: 'open' | 'fixed', durationMinutes: number, priceTier: number) => void
   onClose: () => void
 }) {
-  const [customerId, setCustomerId] = useState('')
+  const [customerId, setCustomerId] = useState(seatEntry?.customer_id ? String(seatEntry.customer_id) : '')
   const [billingType, setBillingType] = useState<'open' | 'fixed'>('open')
   const [hours, setHours] = useState(1)
   const [minutes, setMinutes] = useState(0)
@@ -174,7 +201,8 @@ function StartModal({ table, customers, priceLabels, isPending, error, onStart, 
   const tiers = [table.price1, table.price2, table.price3]
     .map((price, i) => ({ tier: i + 1, label: priceLabels[i] ?? `Price ${i + 1}`, price }))
     .filter((t) => t.price > 0)
-  const [tier, setTier] = useState(tiers[0]?.tier ?? 1)
+  const preferredTier = tiers.find((t) => t.tier === seatEntry?.pref_tier)?.tier
+  const [tier, setTier] = useState(preferredTier ?? tiers[0]?.tier ?? 1)
   const chosenRate = tiers.find((t) => t.tier === tier)?.price ?? table.hourly_rate
 
   const durationMinutes = hours * 60 + minutes
@@ -280,15 +308,28 @@ function StartModal({ table, customers, priceLabels, isPending, error, onStart, 
           </div>
         )}
 
-        <div>
-          <label className="label">Select Customer</label>
-          <select className="input" value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
-            <option value="">— Choose customer —</option>
-            {customers.map((c) => (
-              <option key={c.id} value={c.id}>{c.name}{c.phone ? ` (${c.phone})` : ''}</option>
-            ))}
-          </select>
-        </div>
+        {seatEntry ? (
+          <div>
+            <label className="label">Customer (dari waiting list)</label>
+            <div className="input flex items-center justify-between">
+              <span className="text-white">{seatEntry.name}</span>
+              <span className="text-xs text-gray-500">{seatEntry.phone}</span>
+            </div>
+            {!seatEntry.customer_id && (
+              <p className="text-xs text-gray-600 mt-1">Akan disimpan ke Customers saat booking dimulai.</p>
+            )}
+          </div>
+        ) : (
+          <div>
+            <label className="label">Select Customer</label>
+            <select className="input" value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
+              <option value="">— Choose customer —</option>
+              {customers.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}{c.phone ? ` (${c.phone})` : ''}</option>
+              ))}
+            </select>
+          </div>
+        )}
 
         {error && <p className="text-sm text-red-400">{error}</p>}
 
@@ -296,8 +337,8 @@ function StartModal({ table, customers, priceLabels, isPending, error, onStart, 
           <button className="btn-secondary flex-1" onClick={onClose} disabled={isPending}>Cancel</button>
           <button
             className="btn-primary flex-1"
-            disabled={!customerId || isPending || (billingType === 'fixed' && durationMinutes <= 0)}
-            onClick={() => onStart(Number(customerId), billingType, durationMinutes, tier)}
+            disabled={(!customerId && !seatEntry) || isPending || (billingType === 'fixed' && durationMinutes <= 0)}
+            onClick={() => onStart(Number(customerId) || 0, billingType, durationMinutes, tier)}
           >
             <Play className="h-4 w-4" />
             {isPending ? 'Starting…' : 'Start'}

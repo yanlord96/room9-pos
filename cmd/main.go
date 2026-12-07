@@ -102,6 +102,10 @@ func main() {
 
 			auth.GET("/payments", h.APIPaymentList)
 
+			auth.GET("/waitlist", h.APIWaitlistList)
+			auth.POST("/waitlist", h.APIWaitlistAdd)
+			auth.DELETE("/waitlist/:id", h.APIWaitlistRemove)
+
 			auth.GET("/walk-in", h.APIWalkinList)
 			auth.POST("/walk-in/checkout", h.APIWalkinCheckout)
 			auth.GET("/walk-in/:id/receipt", h.APIWalkinReceipt)

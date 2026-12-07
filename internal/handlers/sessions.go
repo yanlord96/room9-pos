@@ -80,12 +80,13 @@ func (h *Handler) APIBookingPage(c *gin.Context) {
 func (h *Handler) APIBookingStart(c *gin.Context) {
 	var body struct {
 		TableID         int    `json:"table_id" binding:"required"`
-		CustomerID      int    `json:"customer_id" binding:"required"`
+		CustomerID      int    `json:"customer_id"`
+		WaitlistID      int    `json:"waitlist_id"` // seating someone from the waiting list
 		BillingType     string `json:"billing_type"`
 		DurationMinutes int    `json:"duration_minutes"`
 		PriceTier       int    `json:"price_tier"`
 	}
-	if err := c.ShouldBindJSON(&body); err != nil {
+	if err := c.ShouldBindJSON(&body); err != nil || (body.CustomerID <= 0 && body.WaitlistID <= 0) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "table_id and customer_id are required"})
 		return
 	}
@@ -123,21 +124,38 @@ func (h *Handler) APIBookingStart(c *gin.Context) {
 		return
 	}
 
+	// Seating from the waiting list: book the entry's customer (creating one from its
+	// name + phone if needed) unless a customer was chosen explicitly.
+	customerID := int64(body.CustomerID)
+	if body.WaitlistID > 0 && customerID <= 0 {
+		id, err := customerForWaitlist(tx, body.WaitlistID)
+		if err != nil {
+			tx.Rollback()
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Antrian tidak ditemukan atau sudah duduk"})
+			return
+		}
+		customerID = id
+	}
+
 	now := time.Now().UTC().Format("2006-01-02 15:04:05")
 	res, err := tx.Exec(
 		`INSERT INTO sessions (table_id, customer_id, started_at, status, created_by, billing_type, duration_minutes, rate, rate_label)
 		 VALUES (?, ?, ?, 'active', ?, ?, ?, ?, ?)`,
-		body.TableID, body.CustomerID, now, u.ID, body.BillingType, body.DurationMinutes, rate, rateLabel,
+		body.TableID, customerID, now, u.ID, body.BillingType, body.DurationMinutes, rate, rateLabel,
 	)
 	if err != nil {
 		tx.Rollback()
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error"})
 		return
 	}
+	sessionID, _ := res.LastInsertId()
 	tx.Exec(`UPDATE pool_tables SET status='occupied', updated_at=CURRENT_TIMESTAMP WHERE id=?`, body.TableID)
+	if body.WaitlistID > 0 {
+		tx.Exec(`UPDATE waitlist SET status='seated', session_id=?, customer_id=?, done_at=CURRENT_TIMESTAMP
+			WHERE id=? AND status='waiting'`, sessionID, customerID, body.WaitlistID)
+	}
 	tx.Commit()
 
-	sessionID, _ := res.LastInsertId()
 	c.JSON(http.StatusCreated, gin.H{"session_id": sessionID})
 }
 
