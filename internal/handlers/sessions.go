@@ -421,6 +421,10 @@ func (h *Handler) APIOrderCreate(c *gin.Context) {
 		body.SessionID, body.MenuItemID, body.Note,
 	).Scan(&existingID, &existingQty) == nil
 
+	// Look up the modal before the transaction: the DB allows a single connection,
+	// so querying h.db while tx holds it would block forever.
+	unitCost := costSnapshot(h.db, body.MenuItemID)
+
 	tx, _ := h.db.Begin()
 	var orderID int64
 	if merging {
@@ -429,7 +433,7 @@ func (h *Handler) APIOrderCreate(c *gin.Context) {
 	} else {
 		res, err := tx.Exec(
 			`INSERT INTO orders (session_id, menu_item_id, quantity, unit_price, note, unit_cost) VALUES (?, ?, ?, ?, ?, ?)`,
-			body.SessionID, body.MenuItemID, body.Quantity, price, body.Note, costSnapshot(h.db, body.MenuItemID),
+			body.SessionID, body.MenuItemID, body.Quantity, price, body.Note, unitCost,
 		)
 		if err != nil {
 			tx.Rollback()
