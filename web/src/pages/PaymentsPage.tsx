@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { paymentsApi, type Payment } from '@/lib/api'
 import { formatRp, formatDateTime } from '@/lib/utils'
-import { Banknote, QrCode, Building2, Receipt, Trash2, Eye, EyeOff, X, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Banknote, QrCode, Building2, Receipt, Trash2, Eye, EyeOff, X, ChevronLeft, ChevronRight, ChevronDown, Check } from 'lucide-react'
 
 const METHOD_STYLE: Record<string, { label: string; cls: string; icon: React.ElementType }> = {
   cash:     { label: 'Cash',     cls: 'badge-green',  icon: Banknote  },
@@ -129,6 +129,7 @@ export default function PaymentsPage() {
                   payment={p}
                   onReceipt={() => navigate(p.type === 'walkin' ? `/walk-in/${p.id}/receipt` : `/bookings/${p.id}/receipt`)}
                   onDelete={() => setDeleteTarget({ id: p.id, type: p.type })}
+                  onMethodChanged={() => queryClient.invalidateQueries({ queryKey: ['payments'] })}
                 />
               ))
             )}
@@ -150,9 +151,14 @@ export default function PaymentsPage() {
   )
 }
 
-function PaymentRow({ payment: p, onReceipt, onDelete }: { payment: Payment; onReceipt: () => void; onDelete: () => void }) {
+function PaymentRow({ payment: p, onReceipt, onDelete, onMethodChanged }: { payment: Payment; onReceipt: () => void; onDelete: () => void; onMethodChanged: () => void }) {
   const m = METHOD_STYLE[p.payment_method] ?? METHOD_STYLE.cash
   const Icon = m.icon
+  const [picking, setPicking] = useState(false)
+  const changeMethod = useMutation({
+    mutationFn: (method: string) => paymentsApi.updateMethod(p.type, p.id, method),
+    onSuccess: () => { setPicking(false); onMethodChanged() },
+  })
   return (
     <tr className="border-b border-gray-800 last:border-0 hover:bg-gray-800/30 transition-colors">
       <td className="px-4 py-3 text-gray-500 text-xs">#{String(p.id).padStart(4, '0')}</td>
@@ -166,9 +172,39 @@ function PaymentRow({ payment: p, onReceipt, onDelete }: { payment: Payment; onR
       </td>
       <td className="px-4 py-3 text-gray-400 text-xs">{formatDateTime(p.started_at)}</td>
       <td className="px-4 py-3">
-        <span className={`${m.cls} flex items-center gap-1 w-fit`}>
-          <Icon className="h-3 w-3" />{m.label}
-        </span>
+        {/* Click the badge to correct the method of an already-paid transaction */}
+        {picking ? (
+          <div className="flex items-center gap-1">
+            {(['cash', 'qris', 'transfer'] as const).map((key) => {
+              const opt = METHOD_STYLE[key]
+              const OptIcon = opt.icon
+              const current = (p.payment_method || 'cash') === key
+              return (
+                <button
+                  key={key}
+                  disabled={changeMethod.isPending}
+                  onClick={() => (current ? setPicking(false) : changeMethod.mutate(key))}
+                  className={`${opt.cls} flex items-center gap-1 w-fit hover:opacity-80 disabled:opacity-50 ${current ? 'ring-1 ring-white/40' : ''}`}
+                  title={`Ubah ke ${opt.label}`}
+                >
+                  {current ? <Check className="h-3 w-3" /> : <OptIcon className="h-3 w-3" />}{opt.label}
+                </button>
+              )
+            })}
+            <button onClick={() => setPicking(false)} className="btn-ghost p-1" title="Batal">
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        ) : (
+          <button
+            onClick={() => setPicking(true)}
+            className={`${m.cls} flex items-center gap-1 w-fit hover:opacity-80`}
+            title="Ubah metode pembayaran"
+          >
+            <Icon className="h-3 w-3" />{m.label}<ChevronDown className="h-3 w-3 opacity-60" />
+          </button>
+        )}
+        {changeMethod.isError && <p className="text-[11px] text-red-400 mt-1">{changeMethod.error.message}</p>}
       </td>
       <td className="px-4 py-3 text-gray-300 text-right">{p.type === 'walkin' ? '—' : formatRp(p.table_charge)}</td>
       <td className="px-4 py-3 text-gray-300 text-right">{p.type === 'walkin' ? '—' : formatRp(p.fnb_charge)}</td>

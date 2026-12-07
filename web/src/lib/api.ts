@@ -140,6 +140,8 @@ export const paymentsApi = {
       : year ? `?year=${year}` : ''
     return request<{ payments: Payment[] }>(`/payments${params}`)
   },
+  updateMethod: (type: 'table' | 'walkin', id: number, payment_method: string) =>
+    request<{ ok: boolean; payment_method: string }>(`/payments/${type}/${id}/method`, { method: 'PUT', body: JSON.stringify({ payment_method }) }),
   deleteSession: (id: number, password: string) =>
     request<{ ok: boolean }>(`/payments/session/${id}`, { method: 'DELETE', body: JSON.stringify({ password }) }),
   deleteWalkin: (id: number, password: string) =>
@@ -197,13 +199,13 @@ export const targetsApi = {
 }
 
 // ── Types ─────────────────────────────────────────────────────────────────────
-export type TargetTier = { hours: number; fnb: number; bonus: number }
+export type TargetTier = { table: number; fnb: number; bonus: number } // table = table revenue goal (Rp)
 
 export type TargetData = {
   year: number
   month: number
   targets: TargetTier[]
-  hours: number
+  table: number // table revenue this month
   fnb: number
   achieved: boolean[]
   bonus_total: number
