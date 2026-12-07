@@ -197,6 +197,22 @@ func alterSessions(db *sql.DB) {
 		FOREIGN KEY (menu_item_id) REFERENCES menu_items(id)
 	)`)
 	db.Exec(`ALTER TABLE walkin_order_items ADD COLUMN unit_cost REAL`)
+	// Dashboard waiting list. status: waiting → seated (session_id set) or removed.
+	db.Exec(`CREATE TABLE IF NOT EXISTS waitlist (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		name TEXT NOT NULL,
+		phone TEXT NOT NULL DEFAULT '',
+		customer_id INTEGER,
+		party_size INTEGER NOT NULL DEFAULT 0,
+		pref_table_id INTEGER,
+		pref_tier INTEGER,
+		note TEXT NOT NULL DEFAULT '',
+		status TEXT NOT NULL DEFAULT 'waiting',
+		session_id INTEGER,
+		created_by INTEGER,
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		done_at DATETIME
+	)`)
 }
 
 func seed(db *sql.DB) error {
