@@ -9,22 +9,22 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// Monthly worker targets. Each target needs its table hours sold AND its F&B
+// Monthly worker targets. Each target needs its table revenue AND its F&B
 // revenue; an F&B goal of 0 means that target has no F&B requirement. Bonuses stack: reaching
 // target 3 pays bonus 1 + bonus 2 + bonus 3. Each tier also requires the one
 // before it. All thresholds and bonus amounts live in the settings table and are
 // changed only with the owner password.
 
 type targetTier struct {
-	Hours float64 `json:"hours"`
+	Table float64 `json:"table"` // table revenue goal (Rp)
 	Fnb   float64 `json:"fnb"` // 0 = no F&B requirement
 	Bonus float64 `json:"bonus"`
 }
 
 var defaultTargets = [3]targetTier{
-	{Hours: 150, Bonus: 300000},
-	{Hours: 200, Bonus: 350000},
-	{Hours: 250, Fnb: 5000000, Bonus: 400000},
+	{Table: 35000000, Bonus: 300000},
+	{Table: 42000000, Bonus: 350000},
+	{Table: 49000000, Fnb: 17000000, Bonus: 400000},
 }
 
 func targetKey(i int, field string) string {
@@ -47,8 +47,9 @@ func (h *Handler) loadTargets() [3]targetTier {
 		}
 	}
 	for i := range t {
-		if v, ok := vals[targetKey(i, "hours")]; ok {
-			t[i].Hours = v
+		// New key ("table"): older "hours" settings are ignored since they measured something else.
+		if v, ok := vals[targetKey(i, "table")]; ok {
+			t[i].Table = v
 		}
 		if v, ok := vals[targetKey(i, "bonus")]; ok {
 			t[i].Bonus = v
@@ -68,32 +69,30 @@ func (h *Handler) APITargets(c *gin.Context) {
 	y := fmt.Sprintf("%04d", year)
 	m := fmt.Sprintf("%02d", month)
 
-	// Table hours sold: fixed sessions count their booked duration, open sessions
-	// count the real time played. Completed sessions only, by end date (local time).
-	var minutes, sessionFnb, walkinFnb float64
+	// Table revenue and F&B revenue of completed sessions, by end date (local time),
+	// plus walk-in F&B. All transactions count (same as the unlocked Reports view).
+	var tableRevenue, sessionFnb, walkinFnb float64
 	h.db.QueryRow(`
-		SELECT COALESCE(SUM(CASE WHEN billing_type = 'fixed' THEN duration_minutes
-		                    ELSE (julianday(ended_at) - julianday(started_at)) * 1440 END), 0),
+		SELECT COALESCE(SUM(table_charge), 0),
 		       COALESCE(SUM(fnb_charge), 0)
 		FROM sessions
 		WHERE status = 'completed'
 		  AND strftime('%Y', ended_at, 'localtime') = ?
 		  AND strftime('%m', ended_at, 'localtime') = ?
-	`, y, m).Scan(&minutes, &sessionFnb)
+	`, y, m).Scan(&tableRevenue, &sessionFnb)
 	h.db.QueryRow(`
 		SELECT COALESCE(SUM(total), 0) FROM walkin_orders
 		WHERE strftime('%Y', created_at, 'localtime') = ?
 		  AND strftime('%m', created_at, 'localtime') = ?
 	`, y, m).Scan(&walkinFnb)
 
-	hours := minutes / 60
 	fnb := sessionFnb + walkinFnb
 	targets := h.loadTargets()
 
 	achieved := [3]bool{}
 	var bonusTotal float64
 	for i, t := range targets {
-		ok := hours >= t.Hours && fnb >= t.Fnb
+		ok := tableRevenue >= t.Table && fnb >= t.Fnb
 		if i > 0 {
 			ok = ok && achieved[i-1]
 		}
@@ -107,7 +106,7 @@ func (h *Handler) APITargets(c *gin.Context) {
 		"year":        year,
 		"month":       month,
 		"targets":     targets,
-		"hours":       hours,
+		"table":       tableRevenue,
 		"fnb":         fnb,
 		"achieved":    achieved,
 		"bonus_total": bonusTotal,
@@ -129,12 +128,12 @@ func (h *Handler) APITargetsUpdate(c *gin.Context) {
 		return
 	}
 	for i, t := range body.Targets {
-		if t.Hours <= 0 || t.Bonus < 0 || t.Fnb < 0 {
-			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Target %d: jam harus > 0, bonus dan F&B tidak boleh negatif", i+1)})
+		if t.Table <= 0 || t.Bonus < 0 || t.Fnb < 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Target %d: revenue meja harus > 0, bonus dan F&B tidak boleh negatif", i+1)})
 			return
 		}
-		if i > 0 && t.Hours < body.Targets[i-1].Hours {
-			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Jam target %d tidak boleh lebih kecil dari target %d", i+1, i)})
+		if i > 0 && t.Table < body.Targets[i-1].Table {
+			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Revenue meja target %d tidak boleh lebih kecil dari target %d", i+1, i)})
 			return
 		}
 	}
@@ -147,7 +146,7 @@ func (h *Handler) APITargetsUpdate(c *gin.Context) {
 	upsert := `INSERT INTO settings (key, value) VALUES (?, ?)
 		ON CONFLICT(key) DO UPDATE SET value = excluded.value`
 	for i, t := range body.Targets {
-		tx.Exec(upsert, targetKey(i, "hours"), strconv.FormatFloat(t.Hours, 'f', -1, 64))
+		tx.Exec(upsert, targetKey(i, "table"), strconv.FormatFloat(t.Table, 'f', -1, 64))
 		tx.Exec(upsert, targetKey(i, "bonus"), strconv.FormatFloat(t.Bonus, 'f', -1, 64))
 		tx.Exec(upsert, targetKey(i, "fnb"), strconv.FormatFloat(t.Fnb, 'f', -1, 64))
 	}

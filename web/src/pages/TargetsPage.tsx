@@ -2,10 +2,9 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { targetsApi, type TargetTier, type TargetData } from '@/lib/api'
 import { formatRp, MONTH_NAMES } from '@/lib/utils'
-import { Target as TargetIcon, Clock, UtensilsCrossed, Gift, CheckCircle2, Lock, Pencil, X, Eye, EyeOff } from 'lucide-react'
+import { Target as TargetIcon, Table2, UtensilsCrossed, Gift, CheckCircle2, Lock, Pencil, X, Eye, EyeOff } from 'lucide-react'
 
 const MASK = '••••••'
-const fmtHours = (h: number) => `${h.toLocaleString('id-ID', { maximumFractionDigits: 1 })} jam`
 
 export default function TargetsPage() {
   const now = new Date()
@@ -68,7 +67,7 @@ export default function TargetsPage() {
       ) : (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <StatCard icon={Clock} label="Jam meja terjual" value={hidden ? MASK : fmtHours(data.hours)} />
+            <StatCard icon={Table2} label="Revenue meja" value={hidden ? MASK : formatRp(data.table)} />
             <StatCard icon={UtensilsCrossed} label="Revenue F&B" value={hidden ? MASK : formatRp(data.fnb)} />
             <StatCard icon={Gift} label="Bonus per pekerja" value={formatRp(data.bonus_total)} highlight />
           </div>
@@ -80,7 +79,7 @@ export default function TargetsPage() {
           </div>
 
           <p className="text-xs text-gray-500">
-            Setiap target butuh jam meja terjual <em>dan</em> revenue F&B (meja + walk-in); target F&B 0 berarti hanya jam meja yang dihitung.
+            Setiap target butuh revenue meja <em>dan</em> revenue F&B (meja + walk-in); target F&B 0 berarti hanya revenue meja yang dihitung.
             Bonus bertumpuk dan setiap target harus melewati target sebelumnya. Hanya sesi yang sudah selesai yang dihitung.
           </p>
         </>
@@ -98,7 +97,7 @@ export default function TargetsPage() {
 
 function TierCard({ index, tier, data, hidden }: { index: number; tier: TargetTier; data: TargetData; hidden: boolean }) {
   const achieved = data.achieved[index]
-  const hoursPct = Math.min(100, tier.hours > 0 ? (data.hours / tier.hours) * 100 : 0)
+  const tablePct = Math.min(100, tier.table > 0 ? (data.table / tier.table) * 100 : 0)
   const fnbPct = Math.min(100, tier.fnb > 0 ? (data.fnb / tier.fnb) * 100 : 100)
   const cumulative = data.targets.slice(0, index + 1).reduce((s, t) => s + t.bonus, 0)
 
@@ -123,7 +122,7 @@ function TierCard({ index, tier, data, hidden }: { index: number; tier: TargetTi
         <p className="text-xs text-gray-500">Total s/d target ini: {formatRp(cumulative)}</p>
       </div>
 
-      <Progress label="Jam meja" current={fmtHours(data.hours)} goal={fmtHours(tier.hours)} pct={hoursPct} hidden={hidden} />
+      <Progress label="Revenue meja" current={formatRp(data.table)} goal={formatRp(tier.table)} pct={tablePct} hidden={hidden} />
       {tier.fnb > 0 && (
         <Progress label="Revenue F&B" current={formatRp(data.fnb)} goal={formatRp(tier.fnb)} pct={fnbPct} hidden={hidden} />
       )}
@@ -148,7 +147,7 @@ function Progress({ label, current, goal, pct, hidden }: { label: string; curren
   )
 }
 
-function StatCard({ icon: Icon, label, value, highlight }: { icon: typeof Clock; label: string; value: string; highlight?: boolean }) {
+function StatCard({ icon: Icon, label, value, highlight }: { icon: typeof Table2; label: string; value: string; highlight?: boolean }) {
   return (
     <div className="card p-4">
       <p className="flex items-center gap-1.5 text-xs text-gray-500 mb-1"><Icon className="h-3.5 w-3.5" />{label}</p>
@@ -191,8 +190,8 @@ function EditTargetsModal({ initial, onClose }: { initial: TargetTier[]; onClose
             <p className="text-sm font-medium text-gray-200">Target {i + 1}</p>
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="label">Jam meja</label>
-                <input type="number" min={0} className="input w-full" value={t.hours} onChange={(e) => set(i, 'hours', e.target.value)} />
+                <label className="label">Revenue meja (Rp)</label>
+                <input type="number" min={0} step={1000000} className="input w-full" value={t.table} onChange={(e) => set(i, 'table', e.target.value)} />
               </div>
               <div>
                 <label className="label">Bonus (Rp)</label>
