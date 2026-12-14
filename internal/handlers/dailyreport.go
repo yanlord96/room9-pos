@@ -1,11 +1,14 @@
 package handlers
 
 import (
+	"bytes"
 	"crypto/tls"
 	"database/sql"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"html"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -27,12 +30,17 @@ import (
 //   SMTP_PASSWORD  Gmail app password
 //   REPORT_EMAILS  recipients, comma separated
 // Optional: SMTP_HOST (smtp.gmail.com), SMTP_PORT (587), REPORT_HOUR (7, in WIB).
+//
+// Hosts that block SMTP (Railway Hobby): set BREVO_API_KEY instead of SMTP_PASSWORD.
+// The report is then sent through Brevo's HTTPS API, from SMTP_EMAIL (which must be
+// a verified sender in Brevo).
 
 // wib is fixed UTC+7, so the report doesn't depend on the container's timezone.
 var wib = time.FixedZone("WIB", 7*3600)
 
 type mailConfig struct {
 	Host, Port, User, Pass string
+	BrevoKey, BrevoURL     string
 	To                     []string
 	Hour                   int
 }
@@ -45,6 +53,9 @@ func mailConfigFromEnv() mailConfig {
 		// Gmail shows app passwords in groups of 4 ("abcd efgh ..."); spaces aren't part of it.
 		Pass: strings.ReplaceAll(os.Getenv("SMTP_PASSWORD"), " ", ""),
 		Hour: 7,
+		// Brevo (HTTPS) takes priority over SMTP when its key is set.
+		BrevoKey: strings.TrimSpace(os.Getenv("BREVO_API_KEY")),
+		BrevoURL: envOr("BREVO_API_URL", "https://api.brevo.com/v3/smtp/email"),
 	}
 	for _, e := range strings.Split(os.Getenv("REPORT_EMAILS"), ",") {
 		if e = strings.TrimSpace(e); e != "" {
@@ -62,8 +73,8 @@ func (m mailConfig) missing() string {
 	if m.User == "" {
 		miss = append(miss, "SMTP_EMAIL")
 	}
-	if m.Pass == "" {
-		miss = append(miss, "SMTP_PASSWORD")
+	if m.Pass == "" && m.BrevoKey == "" {
+		miss = append(miss, "SMTP_PASSWORD atau BREVO_API_KEY")
 	}
 	if len(m.To) == 0 {
 		miss = append(miss, "REPORT_EMAILS")
@@ -87,7 +98,11 @@ func (h *Handler) StartDailyReport() {
 		log.Printf("daily report: off (set %s to enable)", miss)
 		return
 	}
-	log.Printf("daily report: enabled — %d recipient(s) at %02d:00 WIB", len(cfg.To), cfg.Hour)
+	via := "SMTP " + cfg.Host
+	if cfg.BrevoKey != "" {
+		via = "Brevo"
+	}
+	log.Printf("daily report: enabled — %d recipient(s) at %02d:00 WIB via %s", len(cfg.To), cfg.Hour, via)
 	go func() {
 		var lastFail time.Time
 		for {
@@ -171,6 +186,9 @@ func (h *Handler) sendDailyReport(cfg mailConfig, day string) error {
 	subject, body, err := h.buildDailyReport(day)
 	if err != nil {
 		return fmt.Errorf("build report: %w", err)
+	}
+	if cfg.BrevoKey != "" {
+		return sendBrevo(cfg, subject, body)
 	}
 	return sendMail(cfg, subject, body)
 }
@@ -516,6 +534,54 @@ func (h *Handler) buildDailyReport(day string) (string, string, error) {
 
 	subject := fmt.Sprintf("Room 9 — %s — %s", idDate(r.Day), rp(r.Total()))
 	return subject, b.String(), nil
+}
+
+// ── Brevo (HTTPS email API) ──────────────────────────────────────────────────
+
+func sendBrevo(cfg mailConfig, subject, htmlBody string) error {
+	type addr struct {
+		Email string `json:"email"`
+		Name  string `json:"name,omitempty"`
+	}
+	payload := struct {
+		Sender      addr   `json:"sender"`
+		To          []addr `json:"to"`
+		Subject     string `json:"subject"`
+		HTMLContent string `json:"htmlContent"`
+	}{Sender: addr{cfg.User, "Room 9 POS"}, Subject: subject, HTMLContent: htmlBody}
+	for _, t := range cfg.To {
+		payload.To = append(payload.To, addr{Email: t})
+	}
+	body, _ := json.Marshal(payload)
+	req, err := http.NewRequest(http.MethodPost, cfg.BrevoURL, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("api-key", cfg.BrevoKey)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	if err != nil {
+		return fmt.Errorf("tidak bisa terhubung ke Brevo: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		var e struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		}
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		json.Unmarshal(raw, &e)
+		msg := e.Message
+		if msg == "" {
+			msg = strings.TrimSpace(string(raw))
+		}
+		if resp.StatusCode == http.StatusUnauthorized {
+			return fmt.Errorf("Brevo menolak API key — cek BREVO_API_KEY (%s)", msg)
+		}
+		return fmt.Errorf("Brevo error %d: %s (pastikan %s sudah diverifikasi sebagai sender di Brevo)", resp.StatusCode, msg, cfg.User)
+	}
+	return nil
 }
 
 // ── SMTP ─────────────────────────────────────────────────────────────────────

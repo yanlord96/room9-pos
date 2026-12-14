@@ -52,17 +52,30 @@ Every day at 07:00 WIB the server emails yesterday's summary (revenue, table / F
 modal and net, payment methods, per table, best-selling F&B, expenses, month-to-date
 target progress) to the owners. No tax figures.
 
-Set these variables on the service (Railway → Variables):
+### On Railway (Hobby blocks SMTP) — use Brevo, free
+
+1. Sign up at brevo.com (free plan: 300 emails/day; this needs 1).
+2. **Senders, domains & dedicated IPs → Senders → Add a sender**: your Gmail address,
+   then click the confirmation link Brevo emails you.
+3. **SMTP & API → API keys → Generate a new API key**, copy it.
+4. Railway → Variables:
 
 | Variable | Value |
 | --- | --- |
-| `SMTP_EMAIL` | the Gmail address that sends it |
-| `SMTP_PASSWORD` | a Gmail **app password** (Google Account → Security → 2-Step Verification → App passwords) |
+| `SMTP_EMAIL` | the Gmail you verified as sender in Brevo |
+| `BREVO_API_KEY` | the API key (starts with `xkeysib-`) |
 | `REPORT_EMAILS` | recipients, comma separated: `owner1@gmail.com,owner2@gmail.com` |
 | `REPORT_HOUR` | optional, default `7` (WIB) |
 
-Until all three are set the report is simply off. Reports → **Laporan email** previews
-any day's email and **Kirim sekarang** sends it immediately, to test the setup.
+The first email may land in spam — mark it "Not spam".
 
-**Railway Hobby blocks outgoing SMTP**, so Gmail can't be reached from Railway unless the
-workspace is on Pro; "Kirim sekarang" will then say it can't connect. On Biznet it works.
+### On Biznet (or Railway Pro) — Gmail SMTP
+
+Same as above but `SMTP_PASSWORD` = a Gmail **app password** (Google Account → Security →
+2-Step Verification → App passwords) instead of `BREVO_API_KEY`. If both are set, Brevo is used.
+
+### Testing
+
+Until the variables are set the report is simply off. Reports → **Laporan email**
+previews any day's email and **Kirim sekarang** sends it immediately; errors (wrong key,
+unverified sender, blocked SMTP) are shown there.
