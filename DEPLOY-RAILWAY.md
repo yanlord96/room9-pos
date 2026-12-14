@@ -74,6 +74,13 @@ The first email may land in spam — mark it "Not spam".
 Same as above but `SMTP_PASSWORD` = a Gmail **app password** (Google Account → Security →
 2-Step Verification → App passwords) instead of `BREVO_API_KEY`. If both are set, Brevo is used.
 
+### Off-site backup in the email
+
+Railway Hobby has no volume backups, so every daily email also carries a zipped copy of
+the whole database (`room9-backup-YYYY-MM-DD-HHMM.zip`, a few KB now). Keep those emails.
+If Railway ever loses the data, start a new server and upload the newest zip in
+Payments → **Import** (it accepts the .zip as-is). `REPORT_ATTACH_DB=false` turns it off.
+
 ### Testing
 
 Until the variables are set the report is simply off. Reports → **Laporan email**

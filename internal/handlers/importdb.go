@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"archive/zip"
 	"context"
 	"database/sql"
 	"fmt"
@@ -98,6 +99,11 @@ func (h *Handler) APIImportDB(c *gin.Context) {
 		os.Remove(path + "-shm")
 	}()
 
+	// The daily email attaches the backup as a .zip; accept it as-is.
+	if err := unzipDBInPlace(path); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
 	if !isSQLiteFile(path) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "File ini bukan database Room 9 (.db)"})
 		return
@@ -163,6 +169,40 @@ func (h *Handler) APIImportDB(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, result)
+}
+
+// unzipDBInPlace replaces a zip file at path with the first .db file inside it.
+// Anything that isn't a zip is left alone.
+func unzipDBInPlace(path string) error {
+	zr, err := zip.OpenReader(path)
+	if err != nil {
+		return nil // not a zip
+	}
+	defer zr.Close()
+	for _, f := range zr.File {
+		if !strings.HasSuffix(strings.ToLower(f.Name), ".db") || f.UncompressedSize64 > 1<<30 {
+			continue
+		}
+		rc, err := f.Open()
+		if err != nil {
+			return fmt.Errorf("zip tidak bisa dibuka: %v", err)
+		}
+		tmp := path + ".unzipped"
+		out, err := os.Create(tmp)
+		if err != nil {
+			rc.Close()
+			return fmt.Errorf("tidak bisa menyimpan file")
+		}
+		_, err = io.Copy(out, io.LimitReader(rc, 1<<30))
+		rc.Close()
+		out.Close()
+		if err != nil {
+			os.Remove(tmp)
+			return fmt.Errorf("zip rusak: %v", err)
+		}
+		return os.Rename(tmp, path)
+	}
+	return fmt.Errorf("zip ini tidak berisi file database (.db)")
 }
 
 func isSQLiteFile(path string) bool {

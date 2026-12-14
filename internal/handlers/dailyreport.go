@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"archive/zip"
 	"bytes"
 	"crypto/tls"
 	"database/sql"
@@ -14,6 +15,7 @@ import (
 	"net/http"
 	"net/smtp"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,7 +31,9 @@ import (
 //   SMTP_EMAIL     Gmail address that sends the report (also the login)
 //   SMTP_PASSWORD  Gmail app password
 //   REPORT_EMAILS  recipients, comma separated
-// Optional: SMTP_HOST (smtp.gmail.com), SMTP_PORT (587), REPORT_HOUR (7, in WIB).
+// Optional: SMTP_HOST (smtp.gmail.com), SMTP_PORT (587), REPORT_HOUR (7, in WIB),
+// REPORT_ATTACH_DB=false to stop attaching the zipped database backup (on by default,
+// so the owners always have an off-site copy).
 //
 // Hosts that block SMTP (Railway Hobby): set BREVO_API_KEY instead of SMTP_PASSWORD.
 // The report is then sent through Brevo's HTTPS API, from SMTP_EMAIL (which must be
@@ -43,7 +47,16 @@ type mailConfig struct {
 	BrevoKey, BrevoURL     string
 	To                     []string
 	Hour                   int
+	AttachDB               bool
 }
+
+type mailAttachment struct {
+	Name string
+	Data []byte
+}
+
+// Attachments above this are left out (Brevo allows ~10 MB per email, Gmail 25 MB).
+const maxAttachment = 8 << 20
 
 func mailConfigFromEnv() mailConfig {
 	cfg := mailConfig{
@@ -56,6 +69,7 @@ func mailConfigFromEnv() mailConfig {
 		// Brevo (HTTPS) takes priority over SMTP when its key is set.
 		BrevoKey: strings.TrimSpace(os.Getenv("BREVO_API_KEY")),
 		BrevoURL: envOr("BREVO_API_URL", "https://api.brevo.com/v3/smtp/email"),
+		AttachDB: strings.ToLower(strings.TrimSpace(os.Getenv("REPORT_ATTACH_DB"))) != "false",
 	}
 	for _, e := range strings.Split(os.Getenv("REPORT_EMAILS"), ",") {
 		if e = strings.TrimSpace(e); e != "" {
@@ -187,10 +201,61 @@ func (h *Handler) sendDailyReport(cfg mailConfig, day string) error {
 	if err != nil {
 		return fmt.Errorf("build report: %w", err)
 	}
-	if cfg.BrevoKey != "" {
-		return sendBrevo(cfg, subject, body)
+	var files []mailAttachment
+	if cfg.AttachDB {
+		// A backup problem shouldn't stop the report itself; it says so in the email instead.
+		att, err := h.zippedBackup()
+		note := ""
+		switch {
+		case err != nil:
+			log.Printf("daily report: backup attachment failed: %v", err)
+			note = "Backup database gagal dilampirkan hari ini: " + html.EscapeString(err.Error())
+		case len(att.Data) > maxAttachment:
+			note = fmt.Sprintf("Backup database terlalu besar untuk email (%.1f MB) — download manual lewat Payments → Import.", float64(len(att.Data))/(1<<20))
+		default:
+			files = append(files, att)
+			note = fmt.Sprintf("Lampiran: <b>%s</b> (%.0f KB) — backup lengkap database. Simpan email ini; file-nya bisa langsung di-import di server baru lewat Payments → Import.",
+				att.Name, float64(len(att.Data))/1024)
+		}
+		body = strings.Replace(body, footerMarker,
+			`<p style="margin:20px 0 0;color:#555;font-size:12px">`+note+`</p>`+footerMarker, 1)
 	}
-	return sendMail(cfg, subject, body)
+	if cfg.BrevoKey != "" {
+		return sendBrevo(cfg, subject, body, files)
+	}
+	return sendMail(cfg, subject, body, files)
+}
+
+// zippedBackup makes a consistent copy of the database (VACUUM INTO, safe while the
+// app is in use) and zips it.
+func (h *Handler) zippedBackup() (mailAttachment, error) {
+	dir := filepath.Join(dataDir(), "imports")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return mailAttachment{}, err
+	}
+	path := filepath.Join(dir, fmt.Sprintf("mail-backup-%d.db", time.Now().UnixNano()))
+	defer os.Remove(path)
+	if _, err := h.db.Exec(`VACUUM INTO ?`, path); err != nil {
+		return mailAttachment{}, err
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return mailAttachment{}, err
+	}
+	stamp := time.Now().In(wib).Format("2006-01-02-1504")
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	w, err := zw.CreateHeader(&zip.FileHeader{Name: "room9-" + stamp + ".db", Method: zip.Deflate, Modified: time.Now()})
+	if err != nil {
+		return mailAttachment{}, err
+	}
+	if _, err := w.Write(raw); err != nil {
+		return mailAttachment{}, err
+	}
+	if err := zw.Close(); err != nil {
+		return mailAttachment{}, err
+	}
+	return mailAttachment{Name: "room9-backup-" + stamp + ".zip", Data: buf.Bytes()}, nil
 }
 
 // ── Report data ──────────────────────────────────────────────────────────────
@@ -423,6 +488,9 @@ func hoursLabel(min float64) string {
 	return fmt.Sprintf("%dj %dm", m/60, m%60)
 }
 
+// footerMarker is where sendDailyReport inserts the backup-attachment note.
+const footerMarker = "<!--footer-->"
+
 func (h *Handler) buildDailyReport(day string) (string, string, error) {
 	r, err := h.loadDailyReport(day)
 	if err != nil {
@@ -530,7 +598,7 @@ func (h *Handler) buildDailyReport(day string) (string, string, error) {
 	if len(notes) > 0 {
 		fmt.Fprintf(&b, `<p style="margin:20px 0 0;color:#777;font-size:12px">%s</p>`, strings.Join(notes, "<br>"))
 	}
-	b.WriteString(`<p style="margin:20px 0 0;color:#aaa;font-size:11px">Dikirim otomatis oleh Room 9 POS. Transaksi meja dihitung saat sesi selesai.</p></div>`)
+	b.WriteString(footerMarker + `<p style="margin:20px 0 0;color:#aaa;font-size:11px">Dikirim otomatis oleh Room 9 POS. Transaksi meja dihitung saat sesi selesai.</p></div>`)
 
 	subject := fmt.Sprintf("Room 9 — %s — %s", idDate(r.Day), rp(r.Total()))
 	return subject, b.String(), nil
@@ -538,17 +606,25 @@ func (h *Handler) buildDailyReport(day string) (string, string, error) {
 
 // ── Brevo (HTTPS email API) ──────────────────────────────────────────────────
 
-func sendBrevo(cfg mailConfig, subject, htmlBody string) error {
+func sendBrevo(cfg mailConfig, subject, htmlBody string, files []mailAttachment) error {
 	type addr struct {
 		Email string `json:"email"`
 		Name  string `json:"name,omitempty"`
 	}
+	type attachment struct {
+		Content string `json:"content"` // base64
+		Name    string `json:"name"`
+	}
 	payload := struct {
-		Sender      addr   `json:"sender"`
-		To          []addr `json:"to"`
-		Subject     string `json:"subject"`
-		HTMLContent string `json:"htmlContent"`
+		Sender      addr         `json:"sender"`
+		To          []addr       `json:"to"`
+		Subject     string       `json:"subject"`
+		HTMLContent string       `json:"htmlContent"`
+		Attachment  []attachment `json:"attachment,omitempty"`
 	}{Sender: addr{cfg.User, "Room 9 POS"}, Subject: subject, HTMLContent: htmlBody}
+	for _, f := range files {
+		payload.Attachment = append(payload.Attachment, attachment{base64.StdEncoding.EncodeToString(f.Data), f.Name})
+	}
 	for _, t := range cfg.To {
 		payload.To = append(payload.To, addr{Email: t})
 	}
@@ -586,19 +662,34 @@ func sendBrevo(cfg mailConfig, subject, htmlBody string) error {
 
 // ── SMTP ─────────────────────────────────────────────────────────────────────
 
-func sendMail(cfg mailConfig, subject, htmlBody string) error {
+func sendMail(cfg mailConfig, subject, htmlBody string, files []mailAttachment) error {
 	var msg strings.Builder
 	fmt.Fprintf(&msg, "From: Room 9 POS <%s>\r\n", cfg.User)
 	fmt.Fprintf(&msg, "To: %s\r\n", strings.Join(cfg.To, ", "))
 	fmt.Fprintf(&msg, "Subject: =?UTF-8?B?%s?=\r\n", b64(subject))
 	fmt.Fprintf(&msg, "Date: %s\r\n", time.Now().Format(time.RFC1123Z))
-	msg.WriteString("MIME-Version: 1.0\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n")
-	enc := b64(htmlBody)
-	for len(enc) > 76 {
-		msg.WriteString(enc[:76] + "\r\n")
-		enc = enc[76:]
+	writeB64 := func(data []byte) {
+		enc := base64.StdEncoding.EncodeToString(data)
+		for len(enc) > 76 {
+			msg.WriteString(enc[:76] + "\r\n")
+			enc = enc[76:]
+		}
+		msg.WriteString(enc + "\r\n")
 	}
-	msg.WriteString(enc + "\r\n")
+	boundary := fmt.Sprintf("room9-%d", time.Now().UnixNano())
+	msg.WriteString("MIME-Version: 1.0\r\n")
+	if len(files) > 0 {
+		fmt.Fprintf(&msg, "Content-Type: multipart/mixed; boundary=%q\r\n\r\n--%s\r\n", boundary, boundary)
+	}
+	msg.WriteString("Content-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n")
+	writeB64([]byte(htmlBody))
+	for _, f := range files {
+		fmt.Fprintf(&msg, "--%s\r\nContent-Type: application/zip; name=%q\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=%q\r\n\r\n", boundary, f.Name, f.Name)
+		writeB64(f.Data)
+	}
+	if len(files) > 0 {
+		fmt.Fprintf(&msg, "--%s--\r\n", boundary)
+	}
 
 	addr := net.JoinHostPort(cfg.Host, cfg.Port)
 	auth := smtp.PlainAuth("", cfg.User, cfg.Pass, cfg.Host)

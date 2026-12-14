@@ -53,10 +53,10 @@ export default function ImportDbModal({ onClose }: { onClose: () => void }) {
         {!done && (
           <>
             <div>
-              <label className="label">File database (.db)</label>
+              <label className="label">File database (.db atau .zip dari email)</label>
               <input
                 type="file"
-                accept=".db,.sqlite,application/octet-stream"
+                accept=".db,.sqlite,.zip,application/octet-stream,application/zip"
                 className="block w-full text-sm text-gray-400 file:mr-3 file:rounded-lg file:border-0 file:bg-gray-800 file:px-3 file:py-2 file:text-gray-200"
                 onChange={(e) => { setFile(e.target.files?.[0] ?? null); setPreview(null); setError('') }}
               />
