@@ -268,6 +268,7 @@ func (h *Handler) APIPaymentList(c *gin.Context) {
 		CustomerName  string     `json:"customer_name"`
 		CustomerPhone string     `json:"customer_phone"`
 		Type          string     `json:"type"` // "table" or "walkin"
+		Source        string     `json:"source"` // "manual" = entered afterwards by an admin
 	}
 
 	year := c.Query("year")
@@ -293,7 +294,7 @@ func (h *Handler) APIPaymentList(c *gin.Context) {
 	rows, err := h.db.Query(fmt.Sprintf(`
 		SELECT s.id, s.started_at, s.ended_at, s.table_charge, s.fnb_charge,
 		       s.total_amount, s.payment_method, s.billing_type,
-		       COALESCE(t.name,'(meja dihapus)'), COALESCE(cu.name,'(pelanggan dihapus)'), COALESCE(cu.phone,'')
+		       COALESCE(t.name,'(meja dihapus)'), COALESCE(cu.name,'(pelanggan dihapus)'), COALESCE(cu.phone,''), s.source
 		FROM sessions s
 		LEFT JOIN pool_tables t ON t.id = s.table_id
 		LEFT JOIN customers cu ON cu.id = s.customer_id
@@ -310,7 +311,7 @@ func (h *Handler) APIPaymentList(c *gin.Context) {
 		p.Type = "table"
 		rows.Scan(&p.ID, &p.StartedAt, &p.EndedAt, &p.TableCharge, &p.FnbCharge,
 			&p.TotalAmount, &p.PaymentMethod, &p.BillingType,
-			&p.TableName, &p.CustomerName, &p.CustomerPhone)
+			&p.TableName, &p.CustomerName, &p.CustomerPhone, &p.Source)
 		payments = append(payments, p)
 	}
 

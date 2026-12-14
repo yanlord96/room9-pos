@@ -134,6 +134,54 @@ export const usersApi = {
 }
 
 // ── Payments ──────────────────────────────────────────────────────────────────
+// ── Import (merge another Room 9 database file, e.g. the Biznet server's) ───────
+export type ImportResult = {
+  dry_run: boolean
+  backup?: string
+  users: number
+  tables: number
+  customers: number
+  menu_items: number
+  menu_item_names: string[]
+  sessions: number
+  orders: number
+  walkin_orders: number
+  expenses: number
+  already_imported: number
+  skipped_active: { table: string; customer: string; started_at: string }[]
+}
+
+export const importApi = {
+  // Multipart upload, so it can't go through request() (which sends JSON).
+  run: async (file: File, password: string, dryRun: boolean): Promise<ImportResult> => {
+    const form = new FormData()
+    form.append('file', file)
+    form.append('password', password)
+    form.append('dry_run', String(dryRun))
+    const res = await fetch(`${BASE}/import`, { method: 'POST', credentials: 'include', body: form })
+    const body = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`)
+    return body
+  },
+  // Downloads a copy of this server's database (owner password).
+  download: async (password: string) => {
+    const form = new FormData()
+    form.append('password', password)
+    const res = await fetch(`${BASE}/export`, { method: 'POST', credentials: 'include', body: form })
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}))
+      throw new Error(body.error ?? `HTTP ${res.status}`)
+    }
+    const name = res.headers.get('Content-Disposition')?.match(/filename="?([^"]+)"?/)?.[1] ?? 'room9.db'
+    const url = URL.createObjectURL(await res.blob())
+    const a = document.createElement('a')
+    a.href = url
+    a.download = name
+    a.click()
+    URL.revokeObjectURL(url)
+  },
+}
+
 export const paymentsApi = {
   list: (year?: number, month?: number) => {
     const params = year && month
@@ -141,6 +189,9 @@ export const paymentsApi = {
       : year ? `?year=${year}` : ''
     return request<{ payments: Payment[] }>(`/payments${params}`)
   },
+  // Admin: enter a table transaction afterwards (e.g. from the notebook during an outage).
+  manual: (data: ManualSessionInput) =>
+    request<{ session_id: number; table_charge: number; fnb_charge: number }>('/bookings/manual', { method: 'POST', body: JSON.stringify(data) }),
   updateMethod: (type: 'table' | 'walkin', id: number, payment_method: string) =>
     request<{ ok: boolean; payment_method: string }>(`/payments/${type}/${id}/method`, { method: 'PUT', body: JSON.stringify({ payment_method }) }),
   deleteSession: (id: number, password: string) =>
@@ -208,6 +259,22 @@ export const waitlistApi = {
 }
 
 // ── Types ─────────────────────────────────────────────────────────────────────
+export type ManualSessionInput = {
+  table_id: number
+  customer_id?: number
+  customer_name?: string
+  customer_phone?: string
+  price_tier: number
+  billing_type: 'open' | 'fixed'
+  duration_minutes: number
+  started_at: string // ISO
+  status: 'completed' | 'active'
+  ended_at?: string // ISO, completed only
+  table_charge?: number // completed only; omit to calculate
+  payment_method?: string
+  items: { menu_item_id: number; quantity: number }[]
+}
+
 export type WaitlistEntry = {
   id: number
   name: string
@@ -308,6 +375,7 @@ export type Payment = {
   customer_name: string
   customer_phone: string
   type: 'table' | 'walkin'
+  source?: string // 'manual' = entered afterwards by an admin
 }
 
 export type Order = {

@@ -2,8 +2,10 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { paymentsApi, type Payment } from '@/lib/api'
+import ManualTransactionModal from '@/components/ManualTransactionModal'
+import ImportDbModal from '@/components/ImportDbModal'
 import { formatRp, formatDateTime } from '@/lib/utils'
-import { Banknote, QrCode, Building2, Receipt, Trash2, Eye, EyeOff, X, ChevronLeft, ChevronRight, ChevronDown, Check } from 'lucide-react'
+import { Banknote, QrCode, Building2, Receipt, Trash2, Eye, EyeOff, X, ChevronLeft, ChevronRight, ChevronDown, Check, NotebookPen, Upload } from 'lucide-react'
 
 const METHOD_STYLE: Record<string, { label: string; cls: string; icon: React.ElementType }> = {
   cash:     { label: 'Cash',     cls: 'badge-green',  icon: Banknote  },
@@ -21,6 +23,9 @@ export default function PaymentsPage() {
   const [year, setYear] = useState(now.getFullYear())
   const [month, setMonth] = useState(now.getMonth() + 1)
   const [deleteTarget, setDeleteTarget] = useState<{ id: number; type: 'table' | 'walkin' } | null>(null)
+  const [showManual, setShowManual] = useState(false)
+  const [showImport, setShowImport] = useState(false)
+  const [notice, setNotice] = useState('')
 
   const { data, isLoading } = useQuery({
     queryKey: ['payments', year, month],
@@ -56,6 +61,13 @@ export default function PaymentsPage() {
           <p className="text-sm text-gray-500">{payments.length} transactions</p>
         </div>
 
+        <div className="flex flex-wrap items-center justify-end gap-2">
+        <button className="btn-secondary btn-sm" onClick={() => { setNotice(''); setShowManual(true) }}>
+          <NotebookPen className="h-4 w-4" /> Input transaksi
+        </button>
+        <button className="btn-ghost btn-sm" onClick={() => setShowImport(true)} title="Import database dari server lain">
+          <Upload className="h-4 w-4" /> Import
+        </button>
         {/* Month picker */}
         <div className="flex items-center gap-2 bg-gray-900 border border-gray-800 rounded-lg px-3 py-2">
           <button onClick={prevMonth} className="btn-ghost p-1">
@@ -68,7 +80,29 @@ export default function PaymentsPage() {
             <ChevronRight className="h-4 w-4" />
           </button>
         </div>
+        </div>
       </div>
+
+      {notice && (
+        <div className="flex items-center justify-between rounded-lg border border-green-800 bg-green-900/20 px-4 py-2.5 text-sm text-green-400">
+          <span>{notice}</span>
+          <button onClick={() => setNotice('')} className="btn-ghost p-1" aria-label="Tutup"><X className="h-3.5 w-3.5" /></button>
+        </div>
+      )}
+
+      {showImport && <ImportDbModal onClose={() => setShowImport(false)} />}
+
+      {showManual && (
+        <ManualTransactionModal
+          onClose={() => setShowManual(false)}
+          onSaved={(status) => {
+            setShowManual(false)
+            setNotice(status === 'completed'
+              ? 'Transaksi tersimpan.'
+              : 'Sesi dimulai — lanjutkan dari Dashboard (tambah makanan, selesaikan, bayar).')
+          }}
+        />
+      )}
 
       {/* Summary cards */}
       {!isLoading && payments.length > 0 && (
@@ -169,6 +203,7 @@ function PaymentRow({ payment: p, onReceipt, onDelete, onMethodChanged }: { paym
       <td className="px-4 py-3">
         <p className="text-gray-300">{p.table_name}</p>
         {p.type === 'walkin' && <span className="text-xs text-orange-400 font-medium">Walk-in</span>}
+        {p.source === 'manual' && <span className="text-xs text-sky-400 font-medium" title="Diinput manual oleh admin">Manual</span>}
       </td>
       <td className="px-4 py-3 text-gray-400 text-xs">{formatDateTime(p.started_at)}</td>
       <td className="px-4 py-3">

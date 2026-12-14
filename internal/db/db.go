@@ -34,6 +34,12 @@ func Init(path string) (*sql.DB, error) {
 	if err := seed(database); err != nil {
 		return nil, fmt.Errorf("seed: %w", err)
 	}
+	// A brand-new database seeds its tables after the price backfill above ran, so
+	// fill price1 again here; otherwise fresh tables would cost Rp 0 until a restart.
+	database.Exec(`UPDATE pool_tables SET price1 = hourly_rate WHERE price1 = 0`)
+	// Random identity of this database, so importing a server's own download into
+	// itself (which would duplicate everything) can be refused.
+	database.Exec(`INSERT OR IGNORE INTO settings (key, value) VALUES ('db_id', lower(hex(randomblob(8))))`)
 
 	// Drop expired login sessions so the table doesn't grow unbounded
 	database.Exec(`DELETE FROM app_sessions WHERE expires_at < ?`, time.Now().UTC().Format("2006-01-02 15:04:05"))
@@ -197,6 +203,12 @@ func alterSessions(db *sql.DB) {
 		FOREIGN KEY (menu_item_id) REFERENCES menu_items(id)
 	)`)
 	db.Exec(`ALTER TABLE walkin_order_items ADD COLUMN unit_cost REAL`)
+	// 'manual' = entered afterwards by an admin (e.g. from the notebook during an outage).
+	db.Exec(`ALTER TABLE sessions ADD COLUMN source TEXT NOT NULL DEFAULT ''`)
+	// import_ref = "import:<id in the imported file>", so re-importing never duplicates.
+	db.Exec(`ALTER TABLE sessions ADD COLUMN import_ref TEXT NOT NULL DEFAULT ''`)
+	db.Exec(`ALTER TABLE walkin_orders ADD COLUMN import_ref TEXT NOT NULL DEFAULT ''`)
+	db.Exec(`ALTER TABLE expenses ADD COLUMN import_ref TEXT NOT NULL DEFAULT ''`)
 	// Dashboard waiting list. status: waiting → seated (session_id set) or removed.
 	db.Exec(`CREATE TABLE IF NOT EXISTS waitlist (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,

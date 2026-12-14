@@ -1,0 +1,8 @@
+# Keep the build context small and never bake a database into the image.
+data/
+**/node_modules/
+web/dist/
+room9
+.git/
+.claude/
+.DS_Store
