@@ -1,7 +1,7 @@
 import { NavLink, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard, Users, UtensilsCrossed,
-  Table2, BarChart3, LogOut, Circle, CreditCard, ShieldCheck, Tv2, Wallet, ShoppingBag, TrendingUp, Target,
+  Table2, BarChart3, LogOut, Circle, CreditCard, ShieldCheck, Wallet, ShoppingBag, TrendingUp, Target,
 } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
 import { useQueryClient, useMutation } from '@tanstack/react-query'
@@ -14,7 +14,8 @@ const nav = [
   { to: '/customers', label: 'Customers', icon: Users },
   { to: '/menu', label: 'Menu', icon: UtensilsCrossed },
   { to: '/tables', label: 'Tables', icon: Table2 },
-  { to: '/display', label: 'TV Display', icon: Tv2 },
+  // TV Display (/display) is hidden from the menu since it's rarely used; the page
+  // still works at its address for a screen that has it bookmarked.
 ]
 
 const adminNav = [
