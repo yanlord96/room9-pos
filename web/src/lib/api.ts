@@ -206,6 +206,11 @@ export const reportsApi = {
     request<ReportData>(`/reports?period=${params.period}&year=${params.year}&month=${params.month}${params.full ? '&full=true' : ''}`),
   verify: (password: string) =>
     request<{ ok: boolean }>('/reports/verify', { method: 'POST', body: JSON.stringify({ password }) }),
+  // Daily email report (owner password): preview the HTML, or send it now.
+  dailyEmailPreview: (password: string, date: string) =>
+    request<{ subject: string; html: string; recipients: string[] | null; missing: string; hour: number }>('/reports/daily-email/preview', { method: 'POST', body: JSON.stringify({ password, date }) }),
+  dailyEmailSend: (password: string, date: string) =>
+    request<{ sent_to: string[]; date: string }>('/reports/daily-email', { method: 'POST', body: JSON.stringify({ password, date }) }),
 }
 
 // ── Walk-in ───────────────────────────────────────────────────────────────────

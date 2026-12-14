@@ -58,6 +58,7 @@ func main() {
 	backup.Start(database, backup.ConfigFromEnv())
 
 	h := handlers.New(database)
+	h.StartDailyReport()
 	r := gin.Default()
 
 	// ── API routes ──────────────────────────────────────────────────────────
@@ -121,6 +122,8 @@ func main() {
 				admin.POST("/bookings/manual", h.APIManualSession)
 				admin.POST("/import", h.APIImportDB)
 				admin.POST("/export", h.APIExportDB)
+				admin.POST("/reports/daily-email", h.APIDailyReportSend)
+				admin.POST("/reports/daily-email/preview", h.APIDailyReportPreview)
 				admin.GET("/charts", h.APICharts)
 				admin.GET("/analytics", h.APIAnalytics)
 				admin.GET("/expenses", h.APIExpenseList)

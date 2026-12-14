@@ -267,7 +267,7 @@ func (h *Handler) APIPaymentList(c *gin.Context) {
 		TableName     string     `json:"table_name"`
 		CustomerName  string     `json:"customer_name"`
 		CustomerPhone string     `json:"customer_phone"`
-		Type          string     `json:"type"` // "table" or "walkin"
+		Type          string     `json:"type"`   // "table" or "walkin"
 		Source        string     `json:"source"` // "manual" = entered afterwards by an admin
 	}
 

@@ -17,7 +17,7 @@ import (
 
 type targetTier struct {
 	Table float64 `json:"table"` // table revenue goal (Rp)
-	Fnb   float64 `json:"fnb"` // 0 = no F&B requirement
+	Fnb   float64 `json:"fnb"`   // 0 = no F&B requirement
 	Bonus float64 `json:"bonus"`
 }
 

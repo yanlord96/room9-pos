@@ -1,0 +1,581 @@
+package handlers
+
+import (
+	"crypto/tls"
+	"database/sql"
+	"encoding/base64"
+	"fmt"
+	"html"
+	"log"
+	"net"
+	"net/http"
+	"net/smtp"
+	"os"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+)
+
+// Daily email report: every morning (07:00 WIB by default) the owner(s) get a
+// summary of yesterday's transactions by email.
+//
+// Configured by environment variables; it stays off until all three are set:
+//   SMTP_EMAIL     Gmail address that sends the report (also the login)
+//   SMTP_PASSWORD  Gmail app password
+//   REPORT_EMAILS  recipients, comma separated
+// Optional: SMTP_HOST (smtp.gmail.com), SMTP_PORT (587), REPORT_HOUR (7, in WIB).
+
+// wib is fixed UTC+7, so the report doesn't depend on the container's timezone.
+var wib = time.FixedZone("WIB", 7*3600)
+
+type mailConfig struct {
+	Host, Port, User, Pass string
+	To                     []string
+	Hour                   int
+}
+
+func mailConfigFromEnv() mailConfig {
+	cfg := mailConfig{
+		Host: envOr("SMTP_HOST", "smtp.gmail.com"),
+		Port: envOr("SMTP_PORT", "587"),
+		User: strings.TrimSpace(os.Getenv("SMTP_EMAIL")),
+		// Gmail shows app passwords in groups of 4 ("abcd efgh ..."); spaces aren't part of it.
+		Pass: strings.ReplaceAll(os.Getenv("SMTP_PASSWORD"), " ", ""),
+		Hour: 7,
+	}
+	for _, e := range strings.Split(os.Getenv("REPORT_EMAILS"), ",") {
+		if e = strings.TrimSpace(e); e != "" {
+			cfg.To = append(cfg.To, e)
+		}
+	}
+	if n, err := strconv.Atoi(os.Getenv("REPORT_HOUR")); err == nil && n >= 0 && n <= 23 {
+		cfg.Hour = n
+	}
+	return cfg
+}
+
+func (m mailConfig) missing() string {
+	var miss []string
+	if m.User == "" {
+		miss = append(miss, "SMTP_EMAIL")
+	}
+	if m.Pass == "" {
+		miss = append(miss, "SMTP_PASSWORD")
+	}
+	if len(m.To) == 0 {
+		miss = append(miss, "REPORT_EMAILS")
+	}
+	return strings.Join(miss, ", ")
+}
+
+func envOr(key, def string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	return def
+}
+
+// StartDailyReport checks every minute whether yesterday's report is due and not yet
+// sent. The sent date is stored in settings, so restarts never send it twice. A failed
+// send is retried every 30 minutes until it works or the day is over.
+func (h *Handler) StartDailyReport() {
+	cfg := mailConfigFromEnv()
+	if miss := cfg.missing(); miss != "" {
+		log.Printf("daily report: off (set %s to enable)", miss)
+		return
+	}
+	log.Printf("daily report: enabled — %d recipient(s) at %02d:00 WIB", len(cfg.To), cfg.Hour)
+	go func() {
+		var lastFail time.Time
+		for {
+			now := time.Now().In(wib)
+			day := now.AddDate(0, 0, -1).Format("2006-01-02")
+			var sent string
+			h.db.QueryRow(`SELECT value FROM settings WHERE key='daily_report_sent'`).Scan(&sent)
+			if now.Hour() >= cfg.Hour && sent != day && time.Since(lastFail) > 30*time.Minute {
+				if err := h.sendDailyReport(cfg, day); err != nil {
+					lastFail = time.Now()
+					log.Printf("daily report %s: %v (retrying in 30 min)", day, err)
+				} else {
+					h.db.Exec(`INSERT INTO settings (key, value) VALUES ('daily_report_sent', ?)
+						ON CONFLICT(key) DO UPDATE SET value=excluded.value`, day)
+					log.Printf("daily report %s: sent to %s", day, strings.Join(cfg.To, ", "))
+				}
+			}
+			time.Sleep(time.Minute)
+		}
+	}()
+}
+
+// APIDailyReportSend sends a day's report now (default yesterday), to test the email
+// setup. Owner password, like the other owner-only figures.
+func (h *Handler) APIDailyReportSend(c *gin.Context) {
+	var body struct {
+		Password string `json:"password"`
+		Date     string `json:"date"` // YYYY-MM-DD (WIB); empty = yesterday
+	}
+	c.ShouldBindJSON(&body)
+	if body.Password != ownerPassword() {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Password salah"})
+		return
+	}
+	day := body.Date
+	if day == "" {
+		day = time.Now().In(wib).AddDate(0, 0, -1).Format("2006-01-02")
+	}
+	if _, err := time.Parse("2006-01-02", day); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Tanggal tidak valid"})
+		return
+	}
+	cfg := mailConfigFromEnv()
+	if miss := cfg.missing(); miss != "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Email belum diatur — isi variabel " + miss})
+		return
+	}
+	if err := h.sendDailyReport(cfg, day); err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"error": "Gagal kirim email: " + err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"sent_to": cfg.To, "date": day})
+}
+
+// APIDailyReportPreview returns the report HTML without sending it.
+func (h *Handler) APIDailyReportPreview(c *gin.Context) {
+	var body struct {
+		Password string `json:"password"`
+		Date     string `json:"date"`
+	}
+	c.ShouldBindJSON(&body)
+	if body.Password != ownerPassword() {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Password salah"})
+		return
+	}
+	if body.Date == "" {
+		body.Date = time.Now().In(wib).AddDate(0, 0, -1).Format("2006-01-02")
+	}
+	subject, html, err := h.buildDailyReport(body.Date)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	cfg := mailConfigFromEnv()
+	c.JSON(http.StatusOK, gin.H{"subject": subject, "html": html, "recipients": cfg.To, "missing": cfg.missing(), "hour": cfg.Hour})
+}
+
+func b64(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+
+func (h *Handler) sendDailyReport(cfg mailConfig, day string) error {
+	subject, body, err := h.buildDailyReport(day)
+	if err != nil {
+		return fmt.Errorf("build report: %w", err)
+	}
+	return sendMail(cfg, subject, body)
+}
+
+// ── Report data ──────────────────────────────────────────────────────────────
+
+type dailyReport struct {
+	Day                      time.Time
+	TableCount, WalkinCount  int
+	ManualCount              int
+	TableRevenue, SessionFnb float64
+	WalkinRevenue            float64
+	Cost, Expenses           float64
+	Methods                  map[string]float64
+	Tables                   []dailyTableRow
+	Items                    []dailyItemRow
+	ExpenseRows              []dailyExpenseRow
+	MonthTable, MonthFnb     float64
+	Targets                  [3]targetTier
+	StillRunning             int
+}
+
+type dailyTableRow struct {
+	Name     string
+	Sessions int
+	Minutes  float64
+	Revenue  float64
+}
+
+type dailyItemRow struct {
+	Name    string
+	Qty     int
+	Revenue float64
+}
+
+type dailyExpenseRow struct {
+	Category, Description string
+	Amount                float64
+}
+
+func (r dailyReport) Fnb() float64   { return r.SessionFnb + r.WalkinRevenue }
+func (r dailyReport) Total() float64 { return r.TableRevenue + r.Fnb() }
+
+func (h *Handler) loadDailyReport(day string) (dailyReport, error) {
+	start, err := time.ParseInLocation("2006-01-02", day, wib)
+	if err != nil {
+		return dailyReport{}, err
+	}
+	end := start.AddDate(0, 0, 1)
+	from, to := start.UTC().Format(sqlTime), end.UTC().Format(sqlTime)
+	monthFrom := time.Date(start.Year(), start.Month(), 1, 0, 0, 0, 0, wib).UTC().Format(sqlTime)
+
+	r := dailyReport{Day: start, Methods: map[string]float64{}, Targets: h.loadTargets()}
+
+	// Table sessions finished that day.
+	err = h.db.QueryRow(`
+		SELECT COUNT(*), COALESCE(SUM(table_charge),0), COALESCE(SUM(fnb_charge),0), COALESCE(SUM(source='manual'),0)
+		FROM sessions WHERE status='completed' AND ended_at >= ? AND ended_at < ?`, from, to).
+		Scan(&r.TableCount, &r.TableRevenue, &r.SessionFnb, &r.ManualCount)
+	if err != nil {
+		return r, err
+	}
+	if err := eachDBRow(h.db, `
+		SELECT payment_method, SUM(total_amount) FROM sessions
+		WHERE status='completed' AND ended_at >= ? AND ended_at < ? GROUP BY payment_method`, []any{from, to}, func(rows *sql.Rows) error {
+		var m string
+		var v float64
+		if err := rows.Scan(&m, &v); err != nil {
+			return err
+		}
+		r.Methods[m] += v
+		return nil
+	}); err != nil {
+		return r, err
+	}
+	if err := eachDBRow(h.db, `
+		SELECT COALESCE(t.name,'(meja dihapus)'), COUNT(*),
+		       COALESCE(SUM(CASE WHEN s.billing_type='fixed' AND s.duration_minutes > 0 THEN s.duration_minutes
+		                         ELSE (julianday(s.ended_at) - julianday(s.started_at)) * 1440 END),0), COALESCE(SUM(s.table_charge),0)
+		FROM sessions s LEFT JOIN pool_tables t ON t.id = s.table_id
+		WHERE s.status='completed' AND s.ended_at >= ? AND s.ended_at < ?
+		GROUP BY s.table_id ORDER BY t.name`, []any{from, to}, func(rows *sql.Rows) error {
+		var t dailyTableRow
+		if err := rows.Scan(&t.Name, &t.Sessions, &t.Minutes, &t.Revenue); err != nil {
+			return err
+		}
+		r.Tables = append(r.Tables, t)
+		return nil
+	}); err != nil {
+		return r, err
+	}
+
+	// Walk-in orders that day.
+	if err := h.db.QueryRow(`SELECT COUNT(*), COALESCE(SUM(total),0) FROM walkin_orders WHERE created_at >= ? AND created_at < ?`, from, to).
+		Scan(&r.WalkinCount, &r.WalkinRevenue); err != nil {
+		return r, err
+	}
+	if err := eachDBRow(h.db, `SELECT payment_method, SUM(total) FROM walkin_orders WHERE created_at >= ? AND created_at < ? GROUP BY payment_method`,
+		[]any{from, to}, func(rows *sql.Rows) error {
+			var m string
+			var v float64
+			if err := rows.Scan(&m, &v); err != nil {
+				return err
+			}
+			r.Methods[m] += v
+			return nil
+		}); err != nil {
+		return r, err
+	}
+
+	// F&B items (table orders + walk-in) and their modal.
+	items := map[string]*dailyItemRow{}
+	if err := eachDBRow(h.db, fmt.Sprintf(`
+		SELECT COALESCE(m.name,'(menu dihapus)'), o.quantity, o.unit_price, %s
+		FROM orders o JOIN sessions s ON s.id = o.session_id
+		LEFT JOIN menu_items m ON m.id = o.menu_item_id
+		WHERE s.status='completed' AND s.ended_at >= ? AND s.ended_at < ?
+		UNION ALL
+		SELECT wi.item_name, wi.quantity, wi.unit_price, %s
+		FROM walkin_order_items wi JOIN walkin_orders w ON w.id = wi.order_id
+		WHERE w.created_at >= ? AND w.created_at < ?`, unitCostSQL("o"), unitCostSQL("wi")),
+		[]any{from, to, from, to}, func(rows *sql.Rows) error {
+			var name string
+			var qty int
+			var price, cost float64
+			if err := rows.Scan(&name, &qty, &price, &cost); err != nil {
+				return err
+			}
+			it := items[name]
+			if it == nil {
+				it = &dailyItemRow{Name: name}
+				items[name] = it
+			}
+			it.Qty += qty
+			it.Revenue += price * float64(qty)
+			r.Cost += cost * float64(qty)
+			return nil
+		}); err != nil {
+		return r, err
+	}
+	for _, it := range items {
+		r.Items = append(r.Items, *it)
+	}
+	sort.Slice(r.Items, func(i, j int) bool {
+		if r.Items[i].Qty != r.Items[j].Qty {
+			return r.Items[i].Qty > r.Items[j].Qty
+		}
+		return r.Items[i].Name < r.Items[j].Name
+	})
+
+	// Expenses dated that day.
+	if err := eachDBRow(h.db, `SELECT category, description, amount FROM expenses WHERE date(expense_date) = ? ORDER BY amount DESC`,
+		[]any{day}, func(rows *sql.Rows) error {
+			var e dailyExpenseRow
+			if err := rows.Scan(&e.Category, &e.Description, &e.Amount); err != nil {
+				return err
+			}
+			r.ExpenseRows = append(r.ExpenseRows, e)
+			r.Expenses += e.Amount
+			return nil
+		}); err != nil {
+		return r, err
+	}
+
+	// Month to date (1st up to and including that day), for the worker targets.
+	var sessionFnb, walkin float64
+	h.db.QueryRow(`SELECT COALESCE(SUM(table_charge),0), COALESCE(SUM(fnb_charge),0) FROM sessions
+		WHERE status='completed' AND ended_at >= ? AND ended_at < ?`, monthFrom, to).Scan(&r.MonthTable, &sessionFnb)
+	h.db.QueryRow(`SELECT COALESCE(SUM(total),0) FROM walkin_orders WHERE created_at >= ? AND created_at < ?`, monthFrom, to).Scan(&walkin)
+	r.MonthFnb = sessionFnb + walkin
+
+	h.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE status='active'`).Scan(&r.StillRunning)
+	return r, nil
+}
+
+func eachDBRow(db *sql.DB, query string, args []any, fn func(*sql.Rows) error) error {
+	rows, err := db.Query(query, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		if err := fn(rows); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
+// ── Email HTML ───────────────────────────────────────────────────────────────
+
+var idDays = []string{"Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"}
+var idMonths = []string{"", "Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"}
+
+func idDate(t time.Time) string {
+	return fmt.Sprintf("%s, %d %s %d", idDays[t.Weekday()], t.Day(), idMonths[t.Month()], t.Year())
+}
+
+// rp formats like the app: Rp 1.250.000
+func rp(v float64) string {
+	neg := v < 0
+	n := int64(v + 0.5)
+	if neg {
+		n = int64(-v + 0.5)
+	}
+	s := strconv.FormatInt(n, 10)
+	var b strings.Builder
+	for i, c := range s {
+		if i > 0 && (len(s)-i)%3 == 0 {
+			b.WriteByte('.')
+		}
+		b.WriteRune(c)
+	}
+	if neg {
+		return "-Rp " + b.String()
+	}
+	return "Rp " + b.String()
+}
+
+func minus(v float64) string {
+	if v == 0 {
+		return rp(0)
+	}
+	return "-" + rp(v)
+}
+
+func hoursLabel(min float64) string {
+	m := int(min + 0.5)
+	if m%60 == 0 {
+		return fmt.Sprintf("%dj", m/60)
+	}
+	return fmt.Sprintf("%dj %dm", m/60, m%60)
+}
+
+func (h *Handler) buildDailyReport(day string) (string, string, error) {
+	r, err := h.loadDailyReport(day)
+	if err != nil {
+		return "", "", err
+	}
+	esc := html.EscapeString
+	var b strings.Builder
+	row := func(label, value string, bold bool) {
+		w := "normal"
+		if bold {
+			w = "bold"
+		}
+		fmt.Fprintf(&b, `<tr><td style="padding:4px 0;color:#555">%s</td><td style="padding:4px 0;text-align:right;font-weight:%s">%s</td></tr>`, label, w, value)
+	}
+	section := func(title string) {
+		fmt.Fprintf(&b, `<h3 style="margin:22px 0 6px;font-size:14px;color:#111;border-bottom:1px solid #eee;padding-bottom:4px">%s</h3>`, title)
+	}
+
+	b.WriteString(`<div style="font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;max-width:560px;margin:0 auto;color:#222;font-size:14px">`)
+	fmt.Fprintf(&b, `<h2 style="margin:0 0 2px;font-size:18px">Laporan Harian Room 9</h2><p style="margin:0;color:#777">%s</p>`, idDate(r.Day))
+
+	fmt.Fprintf(&b, `<p style="margin:18px 0 4px;color:#777;font-size:12px">TOTAL PENDAPATAN</p><p style="margin:0;font-size:26px;font-weight:bold">%s</p>`, rp(r.Total()))
+	fmt.Fprintf(&b, `<p style="margin:2px 0 0;color:#777">%d transaksi meja · %d walk-in</p>`, r.TableCount, r.WalkinCount)
+
+	section("Ringkasan")
+	b.WriteString(`<table style="width:100%;border-collapse:collapse">`)
+	row("Meja", rp(r.TableRevenue), false)
+	row("F&amp;B (meja + walk-in)", rp(r.Fnb()), false)
+	row("Modal F&amp;B", minus(r.Cost), false)
+	row("Pendapatan bersih", rp(r.Total()-r.Cost), true)
+	row("Pengeluaran", minus(r.Expenses), false)
+	row("Sisa setelah pengeluaran", rp(r.Total()-r.Cost-r.Expenses), true)
+	b.WriteString(`</table>`)
+
+	section("Metode pembayaran")
+	b.WriteString(`<table style="width:100%;border-collapse:collapse">`)
+	for _, m := range []struct{ key, label string }{{"cash", "Cash"}, {"qris", "QRIS"}, {"transfer", "Transfer"}} {
+		row(m.label, rp(r.Methods[m.key]), false)
+	}
+	b.WriteString(`</table>`)
+
+	if len(r.Tables) > 0 {
+		section("Per meja")
+		b.WriteString(`<table style="width:100%;border-collapse:collapse"><tr style="color:#999;font-size:12px"><td>Meja</td><td style="text-align:right">Sesi</td><td style="text-align:right">Jam</td><td style="text-align:right">Pendapatan</td></tr>`)
+		for _, t := range r.Tables {
+			fmt.Fprintf(&b, `<tr><td style="padding:3px 0">%s</td><td style="text-align:right">%d</td><td style="text-align:right">%s</td><td style="text-align:right">%s</td></tr>`,
+				esc(t.Name), t.Sessions, hoursLabel(t.Minutes), rp(t.Revenue))
+		}
+		b.WriteString(`</table>`)
+	}
+
+	if len(r.Items) > 0 {
+		section("F&amp;B terlaris")
+		b.WriteString(`<table style="width:100%;border-collapse:collapse">`)
+		for i, it := range r.Items {
+			if i == 8 {
+				fmt.Fprintf(&b, `<tr><td style="padding:3px 0;color:#999" colspan="3">+ %d menu lainnya</td></tr>`, len(r.Items)-8)
+				break
+			}
+			fmt.Fprintf(&b, `<tr><td style="padding:3px 0">%s</td><td style="text-align:right">%d×</td><td style="text-align:right">%s</td></tr>`, esc(it.Name), it.Qty, rp(it.Revenue))
+		}
+		b.WriteString(`</table>`)
+	}
+
+	if len(r.ExpenseRows) > 0 {
+		section("Pengeluaran")
+		b.WriteString(`<table style="width:100%;border-collapse:collapse">`)
+		for _, e := range r.ExpenseRows {
+			label := esc(e.Category)
+			if e.Description != "" {
+				label += ` <span style="color:#999">· ` + esc(e.Description) + `</span>`
+			}
+			row(label, rp(e.Amount), false)
+		}
+		b.WriteString(`</table>`)
+	}
+
+	section(fmt.Sprintf("Target bulan %s (s/d tanggal %d)", idMonths[r.Day.Month()], r.Day.Day()))
+	b.WriteString(`<table style="width:100%;border-collapse:collapse">`)
+	row("Pendapatan meja", rp(r.MonthTable), false)
+	row("F&amp;B", rp(r.MonthFnb), false)
+	achieved := true
+	for i, t := range r.Targets {
+		ok := achieved && r.MonthTable >= t.Table && r.MonthFnb >= t.Fnb
+		achieved = ok
+		goal := rp(t.Table) + " meja"
+		if t.Fnb > 0 {
+			goal += " + " + rp(t.Fnb) + " F&amp;B"
+		}
+		status := fmt.Sprintf(`<span style="color:#999">%d%%</span>`, int(min(r.MonthTable/t.Table, 1)*100))
+		if ok {
+			status = `<span style="color:#16a34a">✓ tercapai</span>`
+		}
+		row(fmt.Sprintf("Target %d <span style=\"color:#999\">(%s)</span>", i+1, goal), status, false)
+	}
+	b.WriteString(`</table>`)
+
+	var notes []string
+	if r.ManualCount > 0 {
+		notes = append(notes, fmt.Sprintf("%d transaksi meja diinput manual.", r.ManualCount))
+	}
+	if r.StillRunning > 0 {
+		notes = append(notes, fmt.Sprintf("%d meja masih berjalan saat laporan dikirim (belum masuk laporan).", r.StillRunning))
+	}
+	if len(notes) > 0 {
+		fmt.Fprintf(&b, `<p style="margin:20px 0 0;color:#777;font-size:12px">%s</p>`, strings.Join(notes, "<br>"))
+	}
+	b.WriteString(`<p style="margin:20px 0 0;color:#aaa;font-size:11px">Dikirim otomatis oleh Room 9 POS. Transaksi meja dihitung saat sesi selesai.</p></div>`)
+
+	subject := fmt.Sprintf("Room 9 — %s — %s", idDate(r.Day), rp(r.Total()))
+	return subject, b.String(), nil
+}
+
+// ── SMTP ─────────────────────────────────────────────────────────────────────
+
+func sendMail(cfg mailConfig, subject, htmlBody string) error {
+	var msg strings.Builder
+	fmt.Fprintf(&msg, "From: Room 9 POS <%s>\r\n", cfg.User)
+	fmt.Fprintf(&msg, "To: %s\r\n", strings.Join(cfg.To, ", "))
+	fmt.Fprintf(&msg, "Subject: =?UTF-8?B?%s?=\r\n", b64(subject))
+	fmt.Fprintf(&msg, "Date: %s\r\n", time.Now().Format(time.RFC1123Z))
+	msg.WriteString("MIME-Version: 1.0\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n")
+	enc := b64(htmlBody)
+	for len(enc) > 76 {
+		msg.WriteString(enc[:76] + "\r\n")
+		enc = enc[76:]
+	}
+	msg.WriteString(enc + "\r\n")
+
+	addr := net.JoinHostPort(cfg.Host, cfg.Port)
+	auth := smtp.PlainAuth("", cfg.User, cfg.Pass, cfg.Host)
+	// Fail fast instead of hanging when the host blocks SMTP (e.g. Railway Hobby).
+	conn, err := net.DialTimeout("tcp", addr, 15*time.Second)
+	if err != nil {
+		return fmt.Errorf("tidak bisa terhubung ke %s (%v) — server mungkin memblokir SMTP", addr, err)
+	}
+	if cfg.Port == "465" {
+		conn = tls.Client(conn, &tls.Config{ServerName: cfg.Host})
+	}
+	conn.SetDeadline(time.Now().Add(60 * time.Second))
+	c, err := smtp.NewClient(conn, cfg.Host)
+	if err != nil {
+		conn.Close()
+		return err
+	}
+	defer c.Close()
+	if ok, _ := c.Extension("STARTTLS"); ok {
+		if err := c.StartTLS(&tls.Config{ServerName: cfg.Host}); err != nil {
+			return err
+		}
+	}
+	if err := c.Auth(auth); err != nil {
+		return fmt.Errorf("login gagal — cek SMTP_EMAIL dan app password (%v)", err)
+	}
+	if err := c.Mail(cfg.User); err != nil {
+		return err
+	}
+	for _, to := range cfg.To {
+		if err := c.Rcpt(to); err != nil {
+			return fmt.Errorf("penerima %s ditolak: %v", to, err)
+		}
+	}
+	w, err := c.Data()
+	if err != nil {
+		return err
+	}
+	if _, err := w.Write([]byte(msg.String())); err != nil {
+		return err
+	}
+	if err := w.Close(); err != nil {
+		return err
+	}
+	return c.Quit()
+}

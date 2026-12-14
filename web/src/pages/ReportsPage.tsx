@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import { reportsApi } from '@/lib/api'
+import DailyEmailModal from '@/components/DailyEmailModal'
 import { formatRp, calcPB1, roundToHundred, MONTH_NAMES } from '@/lib/utils'
-import { Printer, BarChart3, ChevronDown, ChevronRight, Lock, Unlock, X, Eye, EyeOff } from 'lucide-react'
+import { Printer, BarChart3, ChevronDown, ChevronRight, Lock, Unlock, X, Eye, EyeOff, Mail } from 'lucide-react'
 
 const PERIODS = ['daily', 'weekly', 'monthly', 'yearly'] as const
 type Period = typeof PERIODS[number]
@@ -14,6 +15,7 @@ export default function ReportsPage() {
   const [month, setMonth] = useState(now.getMonth() + 1)
   const [selectedMonth, setSelectedMonth] = useState<number | null>(null)
   const [fullView, setFullView] = useState(false)
+  const [showDailyEmail, setShowDailyEmail] = useState(false)
   const [showPasswordModal, setShowPasswordModal] = useState(false)
 
   const { data, isLoading } = useQuery({
@@ -54,10 +56,17 @@ export default function ReportsPage() {
             {fullView ? <Unlock className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
           </button>
         </div>
-        <button onClick={() => window.print()} className="btn-secondary btn-sm print:hidden">
-          <Printer className="h-4 w-4" /> Print
-        </button>
+        <div className="flex items-center gap-2 print:hidden">
+          <button onClick={() => setShowDailyEmail(true)} className="btn-ghost btn-sm" title="Laporan harian via email">
+            <Mail className="h-4 w-4" /> Laporan email
+          </button>
+          <button onClick={() => window.print()} className="btn-secondary btn-sm">
+            <Printer className="h-4 w-4" /> Print
+          </button>
+        </div>
       </div>
+
+      {showDailyEmail && <DailyEmailModal onClose={() => setShowDailyEmail(false)} />}
 
       {showPasswordModal && (
         <OwnerPasswordModal

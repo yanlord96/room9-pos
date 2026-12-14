@@ -45,3 +45,24 @@ Entered transactions are tagged **Manual** on the Payments page.
    owner password → **Download database server ini**, then import that file on Biznet.
    Biznet backs itself up first. Only what was entered on Railway is added — the rows
    Railway got from Biznet are recognised and skipped, and importing again is safe.
+
+## Daily email report
+
+Every day at 07:00 WIB the server emails yesterday's summary (revenue, table / F&B,
+modal and net, payment methods, per table, best-selling F&B, expenses, month-to-date
+target progress) to the owners. No tax figures.
+
+Set these variables on the service (Railway → Variables):
+
+| Variable | Value |
+| --- | --- |
+| `SMTP_EMAIL` | the Gmail address that sends it |
+| `SMTP_PASSWORD` | a Gmail **app password** (Google Account → Security → 2-Step Verification → App passwords) |
+| `REPORT_EMAILS` | recipients, comma separated: `owner1@gmail.com,owner2@gmail.com` |
+| `REPORT_HOUR` | optional, default `7` (WIB) |
+
+Until all three are set the report is simply off. Reports → **Laporan email** previews
+any day's email and **Kirim sekarang** sends it immediately, to test the setup.
+
+**Railway Hobby blocks outgoing SMTP**, so Gmail can't be reached from Railway unless the
+workspace is on Pro; "Kirim sekarang" will then say it can't connect. On Biznet it works.
