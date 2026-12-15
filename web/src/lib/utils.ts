@@ -76,3 +76,10 @@ export const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
 ]
+
+// Business day: Room 9 opens 14:00 and closes 06:00, so a "day" runs 06:00–06:00 and
+// anything before 06:00 belongs to the previous day (same rule as the server).
+export const BUSINESS_DAY_START_HOUR = 6
+export function businessNow(): Date {
+  return new Date(Date.now() - BUSINESS_DAY_START_HOUR * 60 * 60 * 1000)
+}

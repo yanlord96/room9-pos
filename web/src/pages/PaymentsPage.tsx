@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { paymentsApi, type Payment } from '@/lib/api'
 import ManualTransactionModal from '@/components/ManualTransactionModal'
 import ImportDbModal from '@/components/ImportDbModal'
-import { formatRp, formatDateTime } from '@/lib/utils'
+import { formatRp, formatDateTime, businessNow } from '@/lib/utils'
 import { Banknote, QrCode, Building2, Receipt, Trash2, Eye, EyeOff, X, ChevronLeft, ChevronRight, ChevronDown, Check, NotebookPen, Upload } from 'lucide-react'
 
 const METHOD_STYLE: Record<string, { label: string; cls: string; icon: React.ElementType }> = {
@@ -19,7 +19,7 @@ export default function PaymentsPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
 
-  const now = new Date()
+  const now = businessNow() // month pickers follow the 06:00 business day
   const [year, setYear] = useState(now.getFullYear())
   const [month, setMonth] = useState(now.getMonth() + 1)
   const [deleteTarget, setDeleteTarget] = useState<{ id: number; type: 'table' | 'walkin' } | null>(null)

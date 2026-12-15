@@ -74,7 +74,7 @@ func (h *Handler) APIDashboard(c *gin.Context) {
 	var todayRevenue float64
 	h.db.QueryRow(`
 		SELECT COALESCE(SUM(total_amount),0) FROM sessions
-		WHERE status = 'completed' AND DATE(ended_at,'localtime') = DATE('now','localtime')
+		WHERE status = 'completed' AND DATE(ended_at,'localtime', '-6 hours') = DATE('now','localtime', '-6 hours')
 	`).Scan(&todayRevenue)
 
 	c.JSON(http.StatusOK, gin.H{

@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { reportsApi } from '@/lib/api'
+import { businessNow } from '@/lib/utils'
 import { X, Mail, Lock, Send, Eye } from 'lucide-react'
 
+// The last finished business day (06:00–06:00).
 function yesterday(): string {
-  const d = new Date()
+  const d = businessNow()
   d.setDate(d.getDate() - 1)
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`

@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { targetsApi, type TargetTier, type TargetData } from '@/lib/api'
-import { formatRp, MONTH_NAMES } from '@/lib/utils'
+import { formatRp, MONTH_NAMES, businessNow } from '@/lib/utils'
 import { Target as TargetIcon, Table2, UtensilsCrossed, Gift, CheckCircle2, Lock, Pencil, X, Eye, EyeOff } from 'lucide-react'
 
 const MASK = '••••••'
 
 export default function TargetsPage() {
-  const now = new Date()
+  const now = businessNow() // month pickers follow the 06:00 business day
   const [year, setYear] = useState(now.getFullYear())
   const [month, setMonth] = useState(now.getMonth() + 1)
   const [editing, setEditing] = useState(false)

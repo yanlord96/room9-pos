@@ -4,14 +4,13 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
-	"time"
 
 	"github.com/gin-gonic/gin"
 )
 
 func (h *Handler) APIAnalytics(c *gin.Context) {
-	yearStr := c.DefaultQuery("year", strconv.Itoa(time.Now().Year()))
-	monthStr := c.DefaultQuery("month", strconv.Itoa(int(time.Now().Month())))
+	yearStr := c.DefaultQuery("year", strconv.Itoa(businessNow().Year()))
+	monthStr := c.DefaultQuery("month", strconv.Itoa(int(businessNow().Month())))
 	year, _ := strconv.Atoi(yearStr)
 	month, _ := strconv.Atoi(monthStr)
 	yy := fmt.Sprintf("%04d", year)
@@ -30,13 +29,13 @@ func (h *Handler) APIAnalytics(c *gin.Context) {
 		SELECT t.name,
 		       COUNT(s.id),
 		       COALESCE(SUM((julianday(s.ended_at) - julianday(s.started_at)) * 24), 0),
-		       COUNT(DISTINCT strftime('%Y-%m-%d', s.ended_at, 'localtime'))
+		       COUNT(DISTINCT strftime('%Y-%m-%d', s.ended_at, 'localtime', '-6 hours'))
 		FROM pool_tables t
 		LEFT JOIN sessions s ON s.table_id = t.id
 			AND s.status = 'completed'
 			AND s.ended_at IS NOT NULL
-			AND strftime('%Y', s.ended_at, 'localtime') = ?
-			AND strftime('%m', s.ended_at, 'localtime') = ?
+			AND strftime('%Y', s.ended_at, 'localtime', '-6 hours') = ?
+			AND strftime('%m', s.ended_at, 'localtime', '-6 hours') = ?
 		GROUP BY t.id, t.name
 		ORDER BY 3 DESC
 	`, yy, mm)
@@ -67,14 +66,14 @@ func (h *Handler) APIAnalytics(c *gin.Context) {
 			SELECT m.name AS item_name, m.category AS item_category,
 			       o.quantity AS qty, o.quantity * o.unit_price AS revenue
 			FROM orders o JOIN menu_items m ON m.id = o.menu_item_id
-			WHERE strftime('%Y', o.created_at, 'localtime') = ?
-			  AND strftime('%m', o.created_at, 'localtime') = ?
+			WHERE strftime('%Y', o.created_at, 'localtime', '-6 hours') = ?
+			  AND strftime('%m', o.created_at, 'localtime', '-6 hours') = ?
 			UNION ALL
 			SELECT wi.item_name, wi.item_category,
 			       wi.quantity AS qty, wi.quantity * wi.unit_price AS revenue
 			FROM walkin_order_items wi JOIN walkin_orders w ON w.id = wi.order_id
-			WHERE strftime('%Y', w.created_at, 'localtime') = ?
-			  AND strftime('%m', w.created_at, 'localtime') = ?
+			WHERE strftime('%Y', w.created_at, 'localtime', '-6 hours') = ?
+			  AND strftime('%m', w.created_at, 'localtime', '-6 hours') = ?
 		)
 		GROUP BY item_name
 		ORDER BY SUM(qty) DESC

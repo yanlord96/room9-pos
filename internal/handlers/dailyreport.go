@@ -121,7 +121,8 @@ func (h *Handler) StartDailyReport() {
 		var lastFail time.Time
 		for {
 			now := time.Now().In(wib)
-			day := now.AddDate(0, 0, -1).Format("2006-01-02")
+			// The last finished business day (06:00–06:00), e.g. at 07:00 on the 15th: the 14th.
+			day := businessNow().AddDate(0, 0, -1).Format("2006-01-02")
 			var sent string
 			h.db.QueryRow(`SELECT value FROM settings WHERE key='daily_report_sent'`).Scan(&sent)
 			if now.Hour() >= cfg.Hour && sent != day && time.Since(lastFail) > 30*time.Minute {
@@ -153,7 +154,7 @@ func (h *Handler) APIDailyReportSend(c *gin.Context) {
 	}
 	day := body.Date
 	if day == "" {
-		day = time.Now().In(wib).AddDate(0, 0, -1).Format("2006-01-02")
+		day = businessNow().AddDate(0, 0, -1).Format("2006-01-02")
 	}
 	if _, err := time.Parse("2006-01-02", day); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Tanggal tidak valid"})
@@ -183,7 +184,7 @@ func (h *Handler) APIDailyReportPreview(c *gin.Context) {
 		return
 	}
 	if body.Date == "" {
-		body.Date = time.Now().In(wib).AddDate(0, 0, -1).Format("2006-01-02")
+		body.Date = businessNow().AddDate(0, 0, -1).Format("2006-01-02")
 	}
 	subject, html, err := h.buildDailyReport(body.Date)
 	if err != nil {
@@ -298,13 +299,14 @@ func (r dailyReport) Fnb() float64   { return r.SessionFnb + r.WalkinRevenue }
 func (r dailyReport) Total() float64 { return r.TableRevenue + r.Fnb() }
 
 func (h *Handler) loadDailyReport(day string) (dailyReport, error) {
-	start, err := time.ParseInLocation("2006-01-02", day, wib)
+	// Business day: 06:00 that date to 06:00 the next morning.
+	start, err := businessDayStart(day)
 	if err != nil {
 		return dailyReport{}, err
 	}
 	end := start.AddDate(0, 0, 1)
 	from, to := start.UTC().Format(sqlTime), end.UTC().Format(sqlTime)
-	monthFrom := time.Date(start.Year(), start.Month(), 1, 0, 0, 0, 0, wib).UTC().Format(sqlTime)
+	monthFrom := time.Date(start.Year(), start.Month(), 1, businessDayStartHour, 0, 0, 0, wib).UTC().Format(sqlTime)
 
 	r := dailyReport{Day: start, Methods: map[string]float64{}, Targets: h.loadTargets()}
 
@@ -510,7 +512,8 @@ func (h *Handler) buildDailyReport(day string) (string, string, error) {
 	}
 
 	b.WriteString(`<div style="font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;max-width:560px;margin:0 auto;color:#222;font-size:14px">`)
-	fmt.Fprintf(&b, `<h2 style="margin:0 0 2px;font-size:18px">Laporan Harian Room 9</h2><p style="margin:0;color:#777">%s</p>`, idDate(r.Day))
+	fmt.Fprintf(&b, `<h2 style="margin:0 0 2px;font-size:18px">Laporan Harian Room 9</h2><p style="margin:0;color:#777">%s</p><p style="margin:2px 0 0;color:#aaa;font-size:12px">%s – %s</p>`,
+		idDate(r.Day), r.Day.Format("02/01 15:04"), r.Day.AddDate(0, 0, 1).Format("02/01 15:04"))
 
 	fmt.Fprintf(&b, `<p style="margin:18px 0 4px;color:#777;font-size:12px">TOTAL PENDAPATAN</p><p style="margin:0;font-size:26px;font-weight:bold">%s</p>`, rp(r.Total()))
 	fmt.Fprintf(&b, `<p style="margin:2px 0 0;color:#777">%d transaksi meja · %d walk-in</p>`, r.TableCount, r.WalkinCount)
@@ -598,7 +601,7 @@ func (h *Handler) buildDailyReport(day string) (string, string, error) {
 	if len(notes) > 0 {
 		fmt.Fprintf(&b, `<p style="margin:20px 0 0;color:#777;font-size:12px">%s</p>`, strings.Join(notes, "<br>"))
 	}
-	b.WriteString(footerMarker + `<p style="margin:20px 0 0;color:#aaa;font-size:11px">Dikirim otomatis oleh Room 9 POS. Transaksi meja dihitung saat sesi selesai.</p></div>`)
+	b.WriteString(footerMarker + `<p style="margin:20px 0 0;color:#aaa;font-size:11px">Dikirim otomatis oleh Room 9 POS. Satu hari = 06:00 sampai 06:00 besoknya; transaksi meja dihitung saat sesi selesai.</p></div>`)
 
 	subject := fmt.Sprintf("Room 9 — %s — %s", idDate(r.Day), rp(r.Total()))
 	return subject, b.String(), nil

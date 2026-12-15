@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
-	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -63,7 +62,7 @@ func (h *Handler) loadTargets() [3]targetTier {
 
 // APITargets returns the target settings and this month's progress.
 func (h *Handler) APITargets(c *gin.Context) {
-	now := time.Now()
+	now := businessNow()
 	year, _ := strconv.Atoi(c.DefaultQuery("year", strconv.Itoa(now.Year())))
 	month, _ := strconv.Atoi(c.DefaultQuery("month", strconv.Itoa(int(now.Month()))))
 	y := fmt.Sprintf("%04d", year)
@@ -77,13 +76,13 @@ func (h *Handler) APITargets(c *gin.Context) {
 		       COALESCE(SUM(fnb_charge), 0)
 		FROM sessions
 		WHERE status = 'completed'
-		  AND strftime('%Y', ended_at, 'localtime') = ?
-		  AND strftime('%m', ended_at, 'localtime') = ?
+		  AND strftime('%Y', ended_at, 'localtime', '-6 hours') = ?
+		  AND strftime('%m', ended_at, 'localtime', '-6 hours') = ?
 	`, y, m).Scan(&tableRevenue, &sessionFnb)
 	h.db.QueryRow(`
 		SELECT COALESCE(SUM(total), 0) FROM walkin_orders
-		WHERE strftime('%Y', created_at, 'localtime') = ?
-		  AND strftime('%m', created_at, 'localtime') = ?
+		WHERE strftime('%Y', created_at, 'localtime', '-6 hours') = ?
+		  AND strftime('%m', created_at, 'localtime', '-6 hours') = ?
 	`, y, m).Scan(&walkinFnb)
 
 	fnb := sessionFnb + walkinFnb

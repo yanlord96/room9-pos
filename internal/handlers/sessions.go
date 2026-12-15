@@ -278,14 +278,14 @@ func (h *Handler) APIPaymentList(c *gin.Context) {
 	var sessionArgs, walkinArgs []interface{}
 
 	if year != "" && month != "" {
-		sessionFilter = `AND strftime('%Y', s.ended_at, 'localtime') = ? AND strftime('%m', s.ended_at, 'localtime') = ?`
+		sessionFilter = `AND strftime('%Y', s.ended_at, 'localtime', '-6 hours') = ? AND strftime('%m', s.ended_at, 'localtime', '-6 hours') = ?`
 		sessionArgs = []interface{}{year, month}
-		walkinFilter = `AND strftime('%Y', w.created_at, 'localtime') = ? AND strftime('%m', w.created_at, 'localtime') = ?`
+		walkinFilter = `AND strftime('%Y', w.created_at, 'localtime', '-6 hours') = ? AND strftime('%m', w.created_at, 'localtime', '-6 hours') = ?`
 		walkinArgs = []interface{}{year, month}
 	} else if year != "" {
-		sessionFilter = `AND strftime('%Y', s.ended_at, 'localtime') = ?`
+		sessionFilter = `AND strftime('%Y', s.ended_at, 'localtime', '-6 hours') = ?`
 		sessionArgs = []interface{}{year}
-		walkinFilter = `AND strftime('%Y', w.created_at, 'localtime') = ?`
+		walkinFilter = `AND strftime('%Y', w.created_at, 'localtime', '-6 hours') = ?`
 		walkinArgs = []interface{}{year}
 	}
 
@@ -587,8 +587,8 @@ func (h *Handler) APIOrderDelete(c *gin.Context) {
 }
 
 func (h *Handler) APICharts(c *gin.Context) {
-	yearStr := c.DefaultQuery("year", strconv.Itoa(time.Now().Year()))
-	monthStr := c.DefaultQuery("month", strconv.Itoa(int(time.Now().Month())))
+	yearStr := c.DefaultQuery("year", strconv.Itoa(businessNow().Year()))
+	monthStr := c.DefaultQuery("month", strconv.Itoa(int(businessNow().Month())))
 	year, _ := strconv.Atoi(yearStr)
 	month, _ := strconv.Atoi(monthStr)
 	yy := fmt.Sprintf("%04d", year)
@@ -651,8 +651,8 @@ func (h *Handler) APICharts(c *gin.Context) {
 
 func (h *Handler) APIReportData(c *gin.Context) {
 	period := c.DefaultQuery("period", "monthly")
-	yearStr := c.DefaultQuery("year", strconv.Itoa(time.Now().Year()))
-	monthStr := c.DefaultQuery("month", strconv.Itoa(int(time.Now().Month())))
+	yearStr := c.DefaultQuery("year", strconv.Itoa(businessNow().Year()))
+	monthStr := c.DefaultQuery("month", strconv.Itoa(int(businessNow().Month())))
 	year, _ := strconv.Atoi(yearStr)
 	month, _ := strconv.Atoi(monthStr)
 

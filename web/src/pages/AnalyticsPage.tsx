@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { analyticsApi } from '@/lib/api'
-import { formatRp, MONTH_NAMES } from '@/lib/utils'
+import { formatRp, MONTH_NAMES, businessNow } from '@/lib/utils'
 import { ChevronLeft, ChevronRight, Table2, UtensilsCrossed, Trophy } from 'lucide-react'
 
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
@@ -17,7 +17,7 @@ function fmtHours(h: number): string {
 }
 
 export default function AnalyticsPage() {
-  const now = new Date()
+  const now = businessNow() // month pickers follow the 06:00 business day
   const [year, setYear] = useState(now.getFullYear())
   const [month, setMonth] = useState(now.getMonth() + 1)
 
