@@ -86,10 +86,48 @@ func (h *Handler) APIAnalytics(c *gin.Context) {
 	}
 	saleRows.Close()
 
+	// ── Customer spending (table sessions finished this month) ───────────
+	// Walk-in orders have no customer, so only table sessions count here.
+	type CustomerSpend struct {
+		CustomerID int     `json:"customer_id"`
+		Name       string  `json:"name"`
+		Phone      string  `json:"phone"`
+		Visits     int     `json:"visits"`
+		Hours      float64 `json:"hours"`
+		Table      float64 `json:"table"`
+		Fnb        float64 `json:"fnb"`
+		Total      float64 `json:"total"`
+		LastVisit  string  `json:"last_visit"`
+	}
+	custRows, _ := h.db.Query(`
+		SELECT s.customer_id, COALESCE(cu.name, '(pelanggan dihapus)'), COALESCE(cu.phone, ''),
+		       COUNT(*),
+		       COALESCE(SUM(CASE WHEN s.billing_type = 'fixed' AND s.duration_minutes > 0 THEN s.duration_minutes / 60.0
+		                         ELSE (julianday(s.ended_at) - julianday(s.started_at)) * 24 END), 0),
+		       COALESCE(SUM(s.table_charge), 0), COALESCE(SUM(s.fnb_charge), 0), COALESCE(SUM(s.total_amount), 0),
+		       MAX(s.ended_at)
+		FROM sessions s LEFT JOIN customers cu ON cu.id = s.customer_id
+		WHERE s.status = 'completed'
+		  AND strftime('%Y', s.ended_at, 'localtime', '-6 hours') = ?
+		  AND strftime('%m', s.ended_at, 'localtime', '-6 hours') = ?
+		GROUP BY s.customer_id
+		ORDER BY 8 DESC, 4 DESC
+	`, yy, mm)
+	customers := []CustomerSpend{}
+	if custRows != nil {
+		for custRows.Next() {
+			var cs CustomerSpend
+			custRows.Scan(&cs.CustomerID, &cs.Name, &cs.Phone, &cs.Visits, &cs.Hours, &cs.Table, &cs.Fnb, &cs.Total, &cs.LastVisit)
+			customers = append(customers, cs)
+		}
+		custRows.Close()
+	}
+
 	c.JSON(http.StatusOK, gin.H{
-		"year":          year,
-		"month":         month,
-		"table_usage":   tableUsage,
-		"product_sales": productSales,
+		"year":           year,
+		"month":          month,
+		"table_usage":    tableUsage,
+		"product_sales":  productSales,
+		"customer_spend": customers,
 	})
 }

@@ -497,11 +497,24 @@ export type ProductSale = {
   revenue: number
 }
 
+export type CustomerSpend = {
+  customer_id: number
+  name: string
+  phone: string
+  visits: number
+  hours: number
+  table: number
+  fnb: number
+  total: number
+  last_visit: string
+}
+
 export type AnalyticsData = {
   year: number
   month: number
   table_usage: TableUsage[]
   product_sales: ProductSale[]
+  customer_spend: CustomerSpend[]
 }
 
 export type ReportData = {
