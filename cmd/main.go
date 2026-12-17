@@ -82,6 +82,7 @@ func main() {
 			auth.POST("/menu", h.APIMenuCreate)
 			auth.PUT("/menu/:id", h.APIMenuUpdate)
 			auth.DELETE("/menu/:id", h.APIMenuDelete)
+			auth.PUT("/menu-kind", h.APIMenuSetKind) // move items between Menu and Retail (admin)
 
 			auth.GET("/tables", h.APITableList)
 			auth.POST("/tables", h.APITableCreate)

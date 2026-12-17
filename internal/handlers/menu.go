@@ -10,7 +10,7 @@ import (
 )
 
 func (h *Handler) APIMenuList(c *gin.Context) {
-	rows, err := h.db.Query(`SELECT id, name, category, kind, price, is_available, stock, cost FROM menu_items ORDER BY category, name`)
+	rows, err := h.db.Query(`SELECT id, name, category, kind, price, is_available, stock, cost FROM menu_items WHERE deleted = 0 ORDER BY category, name`)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -153,10 +153,71 @@ func (h *Handler) APIMenuUpdate(c *gin.Context) {
 
 func (h *Handler) APIMenuDelete(c *gin.Context) {
 	id := c.Param("id")
-	tx, _ := h.db.Begin()
+	tx, err := h.db.Begin()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
 	// Drop this item's combo links (both as a parent and as an ingredient of others).
-	tx.Exec(`DELETE FROM menu_item_components WHERE parent_id=? OR component_id=?`, id, id)
-	tx.Exec(`DELETE FROM menu_items WHERE id=?`, id)
-	tx.Commit()
+	if _, err := tx.Exec(`DELETE FROM menu_item_components WHERE parent_id=? OR component_id=?`, id, id); err != nil {
+		tx.Rollback()
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	// An item that was ever sold stays in the database for the old reports and
+	// receipts; it's hidden from the menu and can't be ordered any more.
+	var sold int
+	tx.QueryRow(`SELECT (SELECT COUNT(*) FROM orders WHERE menu_item_id=?) + (SELECT COUNT(*) FROM walkin_order_items WHERE menu_item_id=?)`, id, id).Scan(&sold)
+	q := `DELETE FROM menu_items WHERE id=?`
+	if sold > 0 {
+		q = `UPDATE menu_items SET deleted=1, is_available=0, updated_at=CURRENT_TIMESTAMP WHERE id=?`
+	}
+	if _, err := tx.Exec(q, id); err != nil {
+		tx.Rollback()
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{"ok": true})
+}
+
+// APIMenuSetKind moves menu items between the Menu (F&B) and Retail sections.
+// Their past sales move with them in the reports. Admin only.
+func (h *Handler) APIMenuSetKind(c *gin.Context) {
+	if !isAdmin(c) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Hanya admin yang bisa memindahkan barang"})
+		return
+	}
+	var body struct {
+		IDs  []int  `json:"ids"`
+		Kind string `json:"kind"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil || !validKinds[body.Kind] || len(body.IDs) == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Pilih barang dan bagian tujuan"})
+		return
+	}
+	tx, err := h.db.Begin()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	moved := 0
+	for _, id := range body.IDs {
+		res, err := tx.Exec(`UPDATE menu_items SET kind=?, updated_at=CURRENT_TIMESTAMP WHERE id=?`, body.Kind, id)
+		if err != nil {
+			tx.Rollback()
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		n, _ := res.RowsAffected()
+		moved += int(n)
+	}
+	if err := tx.Commit(); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"moved": moved})
 }

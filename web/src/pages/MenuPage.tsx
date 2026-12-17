@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { menuApi, type MenuItem } from '@/lib/api'
 import { formatRp } from '@/lib/utils'
 import { useAuth } from '@/hooks/useAuth'
-import { Plus, Pencil, Trash2, X, Check, UtensilsCrossed, Package, Layers, ShoppingBag } from 'lucide-react'
+import { Plus, Pencil, Trash2, X, Check, UtensilsCrossed, Package, Layers, ShoppingBag, ArrowRightLeft, Undo2 } from 'lucide-react'
 
 type ComboRow = { component_id: string; quantity: string }
 type FormState = {
@@ -27,6 +27,7 @@ export default function MenuPage({ kind = 'fnb' }: { kind?: 'fnb' | 'retail' }) 
   const [form, setForm] = useState<FormState | null>(null)
   const [deleteId, setDeleteId] = useState<number | null>(null)
   const { isAdmin } = useAuth()
+  const [moving, setMoving] = useState(false)
 
   const { data, isLoading } = useQuery({ queryKey: ['menu'], queryFn: menuApi.list })
 
@@ -42,7 +43,7 @@ export default function MenuPage({ kind = 'fnb' }: { kind?: 'fnb' | 'retail' }) 
         name: form!.name,
         category: form!.category,
         // F&B vs Retail decides which report stream the sales go to; admin only.
-        ...(isAdmin ? { kind: form!.kind } : {}),
+        ...(form!.id ? {} : { kind: form!.kind }),
         price: Number(form!.price),
         is_available: form!.is_available,
         stock: isCombo ? -1 : form!.stock === '' ? -1 : Number(form!.stock),
@@ -53,6 +54,12 @@ export default function MenuPage({ kind = 'fnb' }: { kind?: 'fnb' | 'retail' }) 
       return form!.id ? menuApi.update(form!.id, payload) : menuApi.create(payload)
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['menu'] }); setForm(null) },
+  })
+
+  // Retail page: send an item back to the Menu (F&B) section.
+  const moveBack = useMutation({
+    mutationFn: (id: number) => menuApi.setKind([id], 'fnb'),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['menu'] }),
   })
 
   const del = useMutation({
@@ -89,9 +96,16 @@ export default function MenuPage({ kind = 'fnb' }: { kind?: 'fnb' | 'retail' }) 
           <h1 className="text-xl font-semibold text-white">{retail ? 'Retail' : 'Menu'}</h1>
           <p className="text-sm text-gray-500">{items.length} items</p>
         </div>
-        <button className="btn-primary" onClick={() => setForm(blankForm())}>
-          <Plus className="h-4 w-4" /> Add Item
-        </button>
+        <div className="flex items-center gap-2">
+          {retail && isAdmin && (
+            <button className="btn-secondary" onClick={() => setMoving(true)} title="Pindahkan barang yang terlanjur ada di Menu">
+              <ArrowRightLeft className="h-4 w-4" /> Pindahkan dari Menu
+            </button>
+          )}
+          <button className="btn-primary" onClick={() => setForm(blankForm())}>
+            <Plus className="h-4 w-4" /> Add Item
+          </button>
+        </div>
       </div>
 
       {isLoading ? (
@@ -153,6 +167,16 @@ export default function MenuPage({ kind = 'fnb' }: { kind?: 'fnb' | 'retail' }) 
                     >
                       <Pencil className="h-3.5 w-3.5" />
                     </button>
+                    {retail && isAdmin && (
+                      <button
+                        onClick={() => moveBack.mutate(item.id)}
+                        disabled={moveBack.isPending}
+                        className="btn-ghost btn-sm flex-1 justify-center"
+                        title="Kembalikan ke Menu (F&B)"
+                      >
+                        <Undo2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                     <button
                       onClick={() => setDeleteId(item.id)}
                       className="btn-ghost btn-sm flex-1 justify-center text-red-500 hover:text-red-400"
@@ -167,6 +191,13 @@ export default function MenuPage({ kind = 'fnb' }: { kind?: 'fnb' | 'retail' }) 
         ))
       )}
 
+      {moving && (
+        <MoveToRetailModal
+          candidates={allItems.filter((i) => i.kind !== 'retail')}
+          onClose={() => setMoving(false)}
+        />
+      )}
+
       {form !== null && (
         <Modal title={form.id ? 'Edit Item' : retail ? 'Barang Retail Baru' : 'New Menu Item'} onClose={() => setForm(null)}>
           <form onSubmit={(e) => { e.preventDefault(); save.mutate() }} className="space-y-4">
@@ -178,27 +209,6 @@ export default function MenuPage({ kind = 'fnb' }: { kind?: 'fnb' | 'retail' }) 
               <label className="label">Category *</label>
               <input className="input" required value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} placeholder={retail ? 'Aksesoris, Vape, Stik…' : 'Food, Drinks, Snacks…'} />
             </div>
-            {isAdmin && form.id && (
-              <div>
-                <label className="label">Bagian</label>
-                <div className="grid grid-cols-2 gap-2">
-                  {([['fnb', 'Menu (F&B)', 'Makanan & minuman'], ['retail', 'Retail', 'Sarung tangan, vape, stik, kapur…']] as const).map(([v, label, hint]) => (
-                    <button
-                      key={v}
-                      type="button"
-                      onClick={() => setForm({ ...form, kind: v })}
-                      className={`rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
-                        form.kind === v ? 'border-brand-500 bg-brand-600/20 text-brand-300' : 'border-gray-700 bg-gray-800 text-gray-400 hover:border-gray-600'
-                      }`}
-                    >
-                      <span className="block font-medium">{label}</span>
-                      <span className="block text-[11px] text-gray-500">{hint}</span>
-                    </button>
-                  ))}
-                </div>
-                <p className="mt-1 text-[11px] text-gray-500">Memindahkan barang juga memindahkan penjualan lamanya di laporan. Retail tidak dihitung ke target F&B.</p>
-              </div>
-            )}
             <div>
               <label className="label">Price (IDR) *</label>
               <input className="input" required type="number" min="0" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} />
@@ -271,7 +281,8 @@ export default function MenuPage({ kind = 'fnb' }: { kind?: 'fnb' | 'retail' }) 
 
       {deleteId !== null && (
         <Modal title="Delete menu item?" onClose={() => setDeleteId(null)}>
-          <p className="text-sm text-gray-400 mb-4">This cannot be undone.</p>
+          <p className="text-sm text-gray-400 mb-4">Barang akan hilang dari menu. Penjualan lamanya tetap ada di laporan.</p>
+          {del.isError && <p className="text-xs text-red-400 mb-3">{del.error.message}</p>}
           <div className="flex gap-2">
             <button className="btn-secondary flex-1" onClick={() => setDeleteId(null)}>Cancel</button>
             <button className="btn-danger flex-1" disabled={del.isPending} onClick={() => del.mutate(deleteId)}>
@@ -341,5 +352,47 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
         {children}
       </div>
     </div>
+  )
+}
+
+// Picks items that are still in the Menu (F&B) section — gloves, vapes, cues… —
+// and moves them to Retail. Their past sales move to Retail in the reports too.
+function MoveToRetailModal({ candidates, onClose }: { candidates: MenuItem[]; onClose: () => void }) {
+  const qc = useQueryClient()
+  const [picked, setPicked] = useState<number[]>([])
+  const [q, setQ] = useState('')
+  const shown = candidates.filter((i) => `${i.name} ${i.category}`.toLowerCase().includes(q.toLowerCase()))
+  const move = useMutation({
+    mutationFn: () => menuApi.setKind(picked, 'retail'),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['menu'] }); onClose() },
+  })
+  const toggle = (id: number) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))
+
+  return (
+    <Modal title="Pindahkan dari Menu ke Retail" onClose={onClose}>
+      <div className="space-y-3">
+        <input className="input" placeholder="Cari barang…" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
+        <div className="max-h-80 overflow-y-auto divide-y divide-gray-800 rounded-lg border border-gray-800">
+          {shown.length === 0 ? (
+            <p className="px-3 py-6 text-center text-sm text-gray-600">Tidak ada barang</p>
+          ) : shown.map((i) => (
+            <label key={i.id} className="flex cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-gray-800/50">
+              <input type="checkbox" className="rounded" checked={picked.includes(i.id)} onChange={() => toggle(i.id)} />
+              <span className="flex-1 text-white">{i.name}</span>
+              <span className="text-xs text-gray-500">{i.category}</span>
+              <span className="w-24 text-right text-gray-400">{formatRp(i.price)}</span>
+            </label>
+          ))}
+        </div>
+        <p className="text-[11px] text-gray-500">Penjualan lama barang yang dipindah juga ikut pindah ke Retail di laporan, dan tidak lagi dihitung ke target F&B.</p>
+        {move.isError && <p className="text-xs text-red-400">{move.error.message}</p>}
+        <div className="flex gap-3">
+          <button type="button" className="btn-secondary flex-1" onClick={onClose}>Batal</button>
+          <button type="button" className="btn-primary flex-1" disabled={picked.length === 0 || move.isPending} onClick={() => move.mutate()}>
+            <ArrowRightLeft className="h-4 w-4" /> Pindahkan {picked.length > 0 ? `(${picked.length})` : ''}
+          </button>
+        </div>
+      </div>
+    </Modal>
   )
 }

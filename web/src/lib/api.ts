@@ -59,6 +59,9 @@ export const menuApi = {
     request<MenuItem>(`/menu/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   delete: (id: number) =>
     request<{ ok: boolean }>(`/menu/${id}`, { method: 'DELETE' }),
+  // Move items between the Menu (F&B) and Retail sections (admin only).
+  setKind: (ids: number[], kind: 'fnb' | 'retail') =>
+    request<{ moved: number }>('/menu-kind', { method: 'PUT', body: JSON.stringify({ ids, kind }) }),
 }
 
 // ── Tables ────────────────────────────────────────────────────────────────────

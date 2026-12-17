@@ -207,6 +207,8 @@ func alterSessions(db *sql.DB) {
 	db.Exec(`ALTER TABLE sessions ADD COLUMN source TEXT NOT NULL DEFAULT ''`)
 	// 'fnb' or 'retail' (gloves, vapes, cues, chalk…): retail is its own income stream.
 	db.Exec(`ALTER TABLE menu_items ADD COLUMN kind TEXT NOT NULL DEFAULT 'fnb'`)
+	// A sold item can't be removed (past orders point to it), so "delete" hides it instead.
+	db.Exec(`ALTER TABLE menu_items ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0`)
 	// import_ref = "import:<id in the imported file>", so re-importing never duplicates.
 	db.Exec(`ALTER TABLE sessions ADD COLUMN import_ref TEXT NOT NULL DEFAULT ''`)
 	db.Exec(`ALTER TABLE walkin_orders ADD COLUMN import_ref TEXT NOT NULL DEFAULT ''`)
