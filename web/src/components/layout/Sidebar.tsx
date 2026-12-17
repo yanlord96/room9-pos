@@ -1,12 +1,13 @@
 import { NavLink, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard, Users, UtensilsCrossed,
-  Table2, BarChart3, LogOut, Circle, CreditCard, ShieldCheck, Wallet, ShoppingBag, TrendingUp, Target, Package,
+  Table2, BarChart3, LogOut, CreditCard, ShieldCheck, Wallet, ShoppingBag, TrendingUp, Target, Package,
 } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
 import { useQueryClient, useMutation } from '@tanstack/react-query'
 import { authApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import NeonLogo from '@/components/NeonLogo'
 
 const nav = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -42,16 +43,11 @@ export default function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   })
 
   return (
-    <aside className="flex h-screen w-56 flex-col bg-gray-900 border-r border-gray-800 print:hidden">
+    <aside className="flex h-screen w-56 flex-col bg-[#020815] border-r border-sky-500/40 shadow-[0_0_20px_rgba(56,189,248,0.08)] print:hidden">
       {/* Logo */}
-      <div className="flex items-center gap-2.5 px-5 py-5 border-b border-gray-800">
-        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-600">
-          <Circle className="h-4 w-4 text-white fill-white" />
-        </div>
-        <div>
-          <p className="text-sm font-bold text-white leading-none">Room 9</p>
-          <p className="text-xs text-gray-500 mt-0.5">Billiard POS</p>
-        </div>
+      <div className="flex flex-col items-center gap-1.5 px-5 py-5 border-b border-sky-500/30">
+        <NeonLogo className="h-11 w-11" />
+        <p className="text-sm font-semibold tracking-[0.3em] pl-[0.3em] text-sky-400 [text-shadow:0_0_10px_rgba(56,189,248,0.6)]">ROOM 9</p>
       </div>
 
       {/* Nav */}
@@ -65,8 +61,8 @@ export default function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
               cn(
                 'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors',
                 isActive
-                  ? 'bg-brand-600/20 text-brand-400 font-medium'
-                  : 'text-gray-400 hover:bg-gray-800 hover:text-gray-100',
+                  ? 'border border-sky-400 bg-sky-500/10 text-sky-300 font-medium shadow-[0_0_12px_rgba(56,189,248,0.3)]'
+                  : 'border border-transparent text-gray-400 hover:bg-sky-500/5 hover:text-gray-100',
               )
             }
           >
@@ -77,7 +73,7 @@ export default function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
 
         {isAdmin && (
           <>
-            <div className="my-2 border-t border-gray-800" />
+            <div className="my-2 border-t border-sky-500/20" />
             {adminNav.map(({ to, label, icon: Icon }) => (
               <NavLink
                 key={to}
@@ -87,8 +83,8 @@ export default function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                   cn(
                     'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors',
                     isActive
-                      ? 'bg-brand-600/20 text-brand-400 font-medium'
-                      : 'text-gray-400 hover:bg-gray-800 hover:text-gray-100',
+                      ? 'border border-sky-400 bg-sky-500/10 text-sky-300 font-medium shadow-[0_0_12px_rgba(56,189,248,0.3)]'
+                      : 'border border-transparent text-gray-400 hover:bg-sky-500/5 hover:text-gray-100',
                   )
                 }
               >
@@ -101,9 +97,9 @@ export default function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
       </nav>
 
       {/* User */}
-      <div className="border-t border-gray-800 px-3 py-3">
+      <div className="border-t border-sky-500/30 px-3 py-3">
         <div className="flex items-center gap-3 rounded-lg px-3 py-2.5">
-          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-700 text-xs font-bold text-white uppercase">
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-sky-400 text-xs font-bold text-sky-300 uppercase shadow-[0_0_8px_rgba(56,189,248,0.35)]">
             {user?.name?.[0] ?? '?'}
           </div>
           <div className="min-w-0 flex-1">

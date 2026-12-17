@@ -123,7 +123,7 @@ function StatCard({ label, value, icon: Icon, color, bg }: {
       <div className="flex items-start justify-between">
         <div>
           <p className="text-xs text-gray-500 mb-1">{label}</p>
-          <p className="text-2xl font-bold text-white">{value}</p>
+          <p className="text-2xl font-bold text-sky-400 [text-shadow:0_0_10px_rgba(56,189,248,0.45)]">{value}</p>
         </div>
         <div className={`rounded-lg p-2 ${bg}`}>
           <Icon className={`h-5 w-5 ${color}`} />
@@ -146,13 +146,14 @@ function TableCard({ table, session, onClick, showMoney }: {
   return (
     <button
       onClick={onClick}
-      className={`card p-4 text-left w-full transition-all hover:border-gray-600 active:scale-95 ${
-        isExpired ? 'border-red-700/60 bg-red-950/20' :
-        occupied ? 'border-yellow-700/50 bg-yellow-950/20' : 'hover:bg-gray-800/50'
+      className={`card p-4 text-left w-full transition-all active:scale-95 ${
+        isExpired ? 'border-red-500/80 shadow-[0_0_16px_rgba(239,68,68,0.25)]' :
+        occupied ? 'border-amber-500/80 shadow-[0_0_16px_rgba(245,158,11,0.22)]' :
+        'border-green-500/60 shadow-[0_0_14px_rgba(34,197,94,0.12)] hover:border-green-400 hover:shadow-[0_0_18px_rgba(34,197,94,0.25)]'
       }`}
     >
       <div className="flex items-center justify-between mb-2">
-        <span className="text-xs font-medium text-gray-500">{table.name}</span>
+        <span className={`text-xs font-medium ${isExpired ? 'text-red-300' : occupied ? 'text-amber-200' : 'text-green-300'}`}>{table.name}</span>
         <span className={isExpired ? 'badge-red' : occupied ? 'badge-yellow' : 'badge-green'}>
           {isExpired ? 'Expired' : occupied ? 'Busy' : 'Free'}
         </span>

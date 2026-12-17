@@ -1,6 +1,7 @@
 import { Outlet } from 'react-router-dom'
 import { useState } from 'react'
-import { Menu, Circle } from 'lucide-react'
+import { Menu } from 'lucide-react'
+import NeonLogo from '@/components/NeonLogo'
 import Sidebar from './Sidebar'
 
 export default function AppShell() {
@@ -25,19 +26,17 @@ export default function AppShell() {
 
       <div className="flex flex-1 flex-col overflow-hidden">
         {/* Mobile top bar with hamburger */}
-        <header className="flex items-center gap-3 border-b border-gray-800 bg-gray-900 px-4 py-3 lg:hidden print:hidden">
+        <header className="flex items-center gap-3 border-b border-sky-500/40 bg-[#020815] px-4 py-3 lg:hidden print:hidden">
           <button onClick={() => setOpen(true)} className="text-gray-300 hover:text-white" aria-label="Open menu">
             <Menu className="h-6 w-6" />
           </button>
           <div className="flex items-center gap-2">
-            <div className="flex h-6 w-6 items-center justify-center rounded-md bg-brand-600">
-              <Circle className="h-3 w-3 text-white fill-white" />
-            </div>
-            <span className="text-sm font-bold text-white">Room 9</span>
+            <NeonLogo className="h-7 w-7" ring={false} />
+            <span className="text-sm font-semibold tracking-[0.25em] text-sky-400 [text-shadow:0_0_8px_rgba(56,189,248,0.6)]">ROOM 9</span>
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto bg-gray-950">
+        <main className="flex-1 overflow-y-auto bg-[#01040d]">
           <Outlet />
         </main>
       </div>
