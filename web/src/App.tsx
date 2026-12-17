@@ -41,6 +41,7 @@ export default function App() {
             <Route path="/walk-in/:id/kitchen" element={<WalkinKitchenPage />} />
             <Route path="/customers" element={<CustomersPage />} />
             <Route path="/menu" element={<MenuPage />} />
+            <Route path="/retail" element={<MenuPage key="retail" kind="retail" />} />
             <Route path="/tables" element={<TablesPage />} />
             <Route path="/payments" element={<AdminRoute><PaymentsPage /></AdminRoute>} />
             <Route path="/reports" element={<AdminRoute><ReportsPage /></AdminRoute>} />

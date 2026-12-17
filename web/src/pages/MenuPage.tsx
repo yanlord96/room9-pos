@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { menuApi, type MenuItem } from '@/lib/api'
 import { formatRp } from '@/lib/utils'
 import { useAuth } from '@/hooks/useAuth'
-import { Plus, Pencil, Trash2, X, Check, UtensilsCrossed, Package, Layers } from 'lucide-react'
+import { Plus, Pencil, Trash2, X, Check, UtensilsCrossed, Package, Layers, ShoppingBag } from 'lucide-react'
 
 type ComboRow = { component_id: string; quantity: string }
 type FormState = {
@@ -19,7 +19,10 @@ type FormState = {
   components: ComboRow[]
 }
 
-export default function MenuPage() {
+// The same page serves two sidebar sections: Menu (F&B) and Retail (gloves, vapes,
+// cues, chalk…). Retail items are reported as their own income stream.
+export default function MenuPage({ kind = 'fnb' }: { kind?: 'fnb' | 'retail' }) {
+  const retail = kind === 'retail'
   const qc = useQueryClient()
   const [form, setForm] = useState<FormState | null>(null)
   const [deleteId, setDeleteId] = useState<number | null>(null)
@@ -57,14 +60,15 @@ export default function MenuPage() {
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['menu'] }); setDeleteId(null) },
   })
 
-  const items = data?.items ?? []
+  const allItems = data?.items ?? []
+  const items = allItems.filter((i) => (i.kind === 'retail' ? 'retail' : 'fnb') === kind)
   const byCategory = items.reduce<Record<string, MenuItem[]>>((acc, item) => {
     if (!acc[item.category]) acc[item.category] = []
     acc[item.category].push(item)
     return acc
   }, {})
 
-  const blankForm = (): FormState => ({ name: '', category: '', kind: 'fnb', price: '', is_available: true, stock: '', cost: '', isCombo: false, components: [] })
+  const blankForm = (): FormState => ({ name: '', category: '', kind, price: '', is_available: true, stock: '', cost: '', isCombo: false, components: [] })
   const editFormState = (item: MenuItem): FormState => ({
     id: item.id,
     name: item.name,
@@ -82,7 +86,7 @@ export default function MenuPage() {
     <div className="p-6 space-y-5">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-semibold text-white">Menu</h1>
+          <h1 className="text-xl font-semibold text-white">{retail ? 'Retail' : 'Menu'}</h1>
           <p className="text-sm text-gray-500">{items.length} items</p>
         </div>
         <button className="btn-primary" onClick={() => setForm(blankForm())}>
@@ -96,8 +100,8 @@ export default function MenuPage() {
         </div>
       ) : items.length === 0 ? (
         <div className="card flex flex-col items-center justify-center py-16 text-gray-600">
-          <UtensilsCrossed className="h-10 w-10 mb-3 opacity-30" />
-          <p>No menu items yet</p>
+          {retail ? <ShoppingBag className="h-10 w-10 mb-3 opacity-30" /> : <UtensilsCrossed className="h-10 w-10 mb-3 opacity-30" />}
+          <p>{retail ? 'Belum ada barang retail (sarung tangan, vape, stik, kapur…)' : 'No menu items yet'}</p>
         </div>
       ) : (
         Object.entries(byCategory).map(([cat, catItems]) => (
@@ -127,7 +131,7 @@ export default function MenuPage() {
                         <Layers className="h-2.5 w-2.5" /> Combo
                       </span>
                     )}
-                    {item.kind === 'retail' && (
+                    {item.kind === 'retail' && !retail && (
                       <span className="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-sky-900/40 text-sky-400">Retail</span>
                     )}
                   </div>
@@ -164,7 +168,7 @@ export default function MenuPage() {
       )}
 
       {form !== null && (
-        <Modal title={form.id ? 'Edit Item' : 'New Menu Item'} onClose={() => setForm(null)}>
+        <Modal title={form.id ? 'Edit Item' : retail ? 'Barang Retail Baru' : 'New Menu Item'} onClose={() => setForm(null)}>
           <form onSubmit={(e) => { e.preventDefault(); save.mutate() }} className="space-y-4">
             <div>
               <label className="label">Name *</label>
@@ -172,13 +176,13 @@ export default function MenuPage() {
             </div>
             <div>
               <label className="label">Category *</label>
-              <input className="input" required value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} placeholder="Food, Drinks, Snacks…" />
+              <input className="input" required value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} placeholder={retail ? 'Aksesoris, Vape, Stik…' : 'Food, Drinks, Snacks…'} />
             </div>
-            {isAdmin && (
+            {isAdmin && form.id && (
               <div>
-                <label className="label">Jenis</label>
+                <label className="label">Bagian</label>
                 <div className="grid grid-cols-2 gap-2">
-                  {([['fnb', 'F&B', 'Makanan & minuman'], ['retail', 'Retail', 'Sarung tangan, vape, stik, kapur…']] as const).map(([v, label, hint]) => (
+                  {([['fnb', 'Menu (F&B)', 'Makanan & minuman'], ['retail', 'Retail', 'Sarung tangan, vape, stik, kapur…']] as const).map(([v, label, hint]) => (
                     <button
                       key={v}
                       type="button"
@@ -192,7 +196,7 @@ export default function MenuPage() {
                     </button>
                   ))}
                 </div>
-                <p className="mt-1 text-[11px] text-gray-500">Retail dilaporkan terpisah dan tidak dihitung ke target F&B. Mengubah jenis juga memindahkan penjualan lamanya di laporan.</p>
+                <p className="mt-1 text-[11px] text-gray-500">Memindahkan barang juga memindahkan penjualan lamanya di laporan. Retail tidak dihitung ke target F&B.</p>
               </div>
             )}
             <div>
@@ -212,14 +216,14 @@ export default function MenuPage() {
               <p className="text-xs text-gray-500">
                 Modal combo = jumlah modal bahan:{' '}
                 {formatRp(form.components.reduce((sum, r) => {
-                  const it = items.find((i) => i.id === Number(r.component_id))
+                  const it = allItems.find((i) => i.id === Number(r.component_id))
                   return sum + (it?.cost ?? 0) * (Number(r.quantity) || 1)
                 }, 0))}
               </p>
             )}
 
-            {/* Combo toggle */}
-            <label className="flex items-center gap-2 cursor-pointer">
+            {/* Combo toggle (F&B only) */}
+            {(!retail || form.isCombo) && <label className="flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
                 checked={form.isCombo}
@@ -227,12 +231,12 @@ export default function MenuPage() {
                 className="rounded"
               />
               <span className="text-sm text-gray-300">This is a combo (made from other items)</span>
-            </label>
+            </label>}
 
             {form.isCombo ? (
               <ComboEditor
                 rows={form.components}
-                candidates={items.filter((i) => !i.is_combo && i.id !== form.id)}
+                candidates={allItems.filter((i) => !i.is_combo && i.id !== form.id)}
                 onChange={(components) => setForm({ ...form, components })}
               />
             ) : (

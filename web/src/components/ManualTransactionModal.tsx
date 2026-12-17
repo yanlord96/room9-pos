@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { bookingsApi, menuApi, paymentsApi, type ManualSessionInput } from '@/lib/api'
-import { formatRp } from '@/lib/utils'
+import { formatRp, groupMenuItems } from '@/lib/utils'
 import { X, Plus, Trash2, Check, NotebookPen } from 'lucide-react'
 
 // <input type="datetime-local"> works in the browser's local time (WIB) without a
@@ -249,7 +249,11 @@ export default function ManualTransactionModal({ onClose, onSaved }: { onClose: 
           <div className="flex gap-2">
             <select className="input min-w-0 flex-1" value={pickItem} onChange={(e) => setPickItem(e.target.value)}>
               <option value="">— Pilih menu —</option>
-              {menuItems.map((m) => <option key={m.id} value={m.id}>{m.name} · {formatRp(m.price)}</option>)}
+              {groupMenuItems(menuItems).map(([group, list]) => (
+                <optgroup key={group} label={group}>
+                  {list.map((m) => <option key={m.id} value={m.id}>{m.name} · {formatRp(m.price)}</option>)}
+                </optgroup>
+              ))}
             </select>
             <input className="input w-16 text-center" type="number" min="1" value={pickQty} onChange={(e) => setPickQty(Math.max(1, Number(e.target.value)))} />
             <button type="button" className="btn-secondary" onClick={addItem} aria-label="Tambah menu"><Plus className="h-4 w-4" /></button>

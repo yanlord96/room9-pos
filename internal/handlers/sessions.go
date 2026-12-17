@@ -200,12 +200,12 @@ func (h *Handler) APIBookingDetail(c *gin.Context) {
 	}
 	s.FnbCharge = fnbTotal
 
-	menuRows, _ := h.db.Query(`SELECT id, name, category, price, stock FROM menu_items WHERE is_available=1 ORDER BY category, name`)
+	menuRows, _ := h.db.Query(`SELECT id, name, category, kind, price, stock FROM menu_items WHERE is_available=1 ORDER BY category, name`)
 	defer menuRows.Close()
 	menuItems := []models.MenuItem{}
 	for menuRows.Next() {
 		var m models.MenuItem
-		menuRows.Scan(&m.ID, &m.Name, &m.Category, &m.Price, &m.Stock)
+		menuRows.Scan(&m.ID, &m.Name, &m.Category, &m.Kind, &m.Price, &m.Stock)
 		menuItems = append(menuItems, m)
 	}
 	applyComboInfo(h.db, menuItems) // combos show makeable-from-ingredients stock

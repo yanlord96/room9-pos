@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { bookingsApi, ordersApi, tablesApi, type MenuItem, type Order } from '@/lib/api'
-import { formatRp, formatDateTime } from '@/lib/utils'
+import { formatRp, formatDateTime, groupMenuItems } from '@/lib/utils'
 import { useSessionTimer } from '@/hooks/useSessionTimer'
 import {
   ArrowLeft, Square, Plus, Minus, Trash2, ShoppingCart,
@@ -81,11 +81,7 @@ export default function SessionDetailPage() {
   const fnbTotal = orders.reduce((sum, o) => sum + o.quantity * o.unit_price, 0)
   const grandTotal = tableCharge + fnbTotal
 
-  const byCategory = menu_items.reduce<Record<string, MenuItem[]>>((acc, item) => {
-    if (!acc[item.category]) acc[item.category] = []
-    acc[item.category].push(item)
-    return acc
-  }, {})
+  const byCategory = groupMenuItems(menu_items)
 
   return (
     <div className="flex h-full flex-col">
@@ -209,7 +205,7 @@ export default function SessionDetailPage() {
       {/* Right: menu */}
         <div className="flex-1 overflow-y-auto p-4">
           <p className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-4">Menu</p>
-          {Object.entries(byCategory).map(([category, items]) => (
+          {byCategory.map(([category, items]) => (
             <div key={category} className="mb-6">
               <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">{category}</p>
               <div className="grid grid-cols-2 gap-2 xl:grid-cols-3">

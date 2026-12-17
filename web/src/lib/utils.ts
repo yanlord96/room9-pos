@@ -83,3 +83,16 @@ export const BUSINESS_DAY_START_HOUR = 6
 export function businessNow(): Date {
   return new Date(Date.now() - BUSINESS_DAY_START_HOUR * 60 * 60 * 1000)
 }
+
+// Groups menu items by category for the order pickers: F&B categories first, then
+// Retail ones (labelled "Retail · <category>") so accessories stay apart from F&B.
+export function groupMenuItems<T extends { category: string; kind?: string }>(items: T[]): [string, T[]][] {
+  const groups = new Map<string, T[]>()
+  const sorted = [...items].sort((a, b) => Number(a.kind === 'retail') - Number(b.kind === 'retail'))
+  for (const item of sorted) {
+    const key = item.kind === 'retail' ? `Retail · ${item.category}` : item.category
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key)!.push(item)
+  }
+  return [...groups.entries()]
+}

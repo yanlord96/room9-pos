@@ -47,7 +47,7 @@ func (h *Handler) APIMenuCreate(c *gin.Context) {
 		Price      float64          `json:"price" binding:"required"`
 		Stock      int              `json:"stock"`
 		Cost       *float64         `json:"cost"`
-		Kind       string           `json:"kind"` // "fnb" (default) or "retail"; admin only
+		Kind       string           `json:"kind"` // "fnb" (default) or "retail" (added from the Retail page)
 		Components []comboComponent `json:"components"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
@@ -70,7 +70,7 @@ func (h *Handler) APIMenuCreate(c *gin.Context) {
 
 	tx, _ := h.db.Begin()
 	kind := "fnb"
-	if isAdmin(c) && validKinds[body.Kind] {
+	if validKinds[body.Kind] {
 		kind = body.Kind
 	}
 	res, err := tx.Exec(`INSERT INTO menu_items (name, category, kind, price, stock, cost) VALUES (?, ?, ?, ?, ?, ?)`,
@@ -146,6 +146,7 @@ func (h *Handler) APIMenuUpdate(c *gin.Context) {
 	tx.Commit()
 
 	items := []models.MenuItem{{ID: idInt, Name: body.Name, Category: body.Category, Price: body.Price, IsAvailable: body.IsAvailable, Stock: body.Stock}}
+	h.db.QueryRow(`SELECT kind FROM menu_items WHERE id=?`, idInt).Scan(&items[0].Kind)
 	applyComboInfo(h.db, items)
 	c.JSON(http.StatusOK, items[0])
 }

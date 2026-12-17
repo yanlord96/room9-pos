@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { menuApi, walkinApi, type MenuItem } from '@/lib/api'
-import { formatRp } from '@/lib/utils'
+import { formatRp, groupMenuItems } from '@/lib/utils'
 import { Plus, Minus, Trash2, ShoppingCart, X, Banknote, QrCode, Building2, CheckCircle } from 'lucide-react'
 
 type CartItem = {
@@ -35,12 +35,7 @@ export default function WalkinPage() {
   })
 
   const items = data?.items ?? []
-  const byCategory = items.reduce<Record<string, MenuItem[]>>((acc, item) => {
-    if (!item.is_available) return acc
-    if (!acc[item.category]) acc[item.category] = []
-    acc[item.category].push(item)
-    return acc
-  }, {})
+  const byCategory = groupMenuItems(items.filter((item) => item.is_available))
 
   const total = cart.reduce((sum, c) => sum + c.item.price * c.quantity, 0)
   const totalItems = cart.reduce((sum, c) => sum + c.quantity, 0)
@@ -141,7 +136,7 @@ export default function WalkinPage() {
         {/* Right: Menu */}
         <div className="flex-1 overflow-y-auto p-4">
           <p className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-4">Menu</p>
-          {Object.entries(byCategory).map(([category, catItems]) => (
+          {byCategory.map(([category, catItems]) => (
             <div key={category} className="mb-6">
               <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">{category}</p>
               <div className="grid grid-cols-2 gap-2 xl:grid-cols-3">
