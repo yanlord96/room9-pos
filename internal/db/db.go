@@ -205,6 +205,8 @@ func alterSessions(db *sql.DB) {
 	db.Exec(`ALTER TABLE walkin_order_items ADD COLUMN unit_cost REAL`)
 	// 'manual' = entered afterwards by an admin (e.g. from the notebook during an outage).
 	db.Exec(`ALTER TABLE sessions ADD COLUMN source TEXT NOT NULL DEFAULT ''`)
+	// 'fnb' or 'retail' (gloves, vapes, cues, chalk…): retail is its own income stream.
+	db.Exec(`ALTER TABLE menu_items ADD COLUMN kind TEXT NOT NULL DEFAULT 'fnb'`)
 	// import_ref = "import:<id in the imported file>", so re-importing never duplicates.
 	db.Exec(`ALTER TABLE sessions ADD COLUMN import_ref TEXT NOT NULL DEFAULT ''`)
 	db.Exec(`ALTER TABLE walkin_orders ADD COLUMN import_ref TEXT NOT NULL DEFAULT ''`)

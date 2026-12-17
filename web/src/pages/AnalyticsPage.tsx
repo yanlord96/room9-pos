@@ -107,7 +107,7 @@ export default function AnalyticsPage() {
       <div className="card overflow-x-auto">
         <div className="px-4 py-3 border-b border-gray-800 flex items-center gap-2">
           <UtensilsCrossed className="h-4 w-4 text-orange-400" />
-          <span className="text-sm font-medium text-gray-300">Produk F&B Terlaris · {MONTH_NAMES[month - 1]} {year}</span>
+          <span className="text-sm font-medium text-gray-300">Produk Terlaris (F&B & Retail) · {MONTH_NAMES[month - 1]} {year}</span>
           <span className="text-xs text-gray-600 ml-1">· buat panduan belanja stok</span>
         </div>
         <table className="w-full text-sm">
@@ -138,7 +138,10 @@ export default function AnalyticsPage() {
                     {i < 3 ? <Trophy className={`h-4 w-4 ${['text-yellow-400', 'text-gray-300', 'text-orange-600'][i]}`} /> : i + 1}
                   </td>
                   <td className="px-4 py-3 text-white font-medium">{p.item_name}</td>
-                  <td className="px-4 py-3 text-gray-400">{p.item_category}</td>
+                  <td className="px-4 py-3 text-gray-400">
+                    {p.item_category}
+                    {p.kind === 'retail' && <span className="ml-1.5 rounded bg-sky-900/40 px-1.5 py-0.5 text-[10px] font-medium text-sky-400">Retail</span>}
+                  </td>
                   <td className="px-4 py-3 text-orange-400 font-semibold text-right">{p.qty_sold}</td>
                   <td className="px-4 py-3 text-gray-300 text-right">{formatRp(p.revenue)}</td>
                 </tr>
@@ -154,7 +157,7 @@ export default function AnalyticsPage() {
           <Users className="h-4 w-4 text-sky-400" />
           <span className="text-sm font-medium text-gray-300">Belanja Customer · {MONTH_NAMES[month - 1]} {year}</span>
           {customerSpend.length > 0 && (
-            <span className="text-xs text-gray-600 ml-1">· {customerSpend.length} customer · {formatRp(customerTotal)} · meja + F&B, tanpa walk-in</span>
+            <span className="text-xs text-gray-600 ml-1">· {customerSpend.length} customer · {formatRp(customerTotal)} · meja + F&B + retail, tanpa walk-in</span>
           )}
         </div>
         <table className="w-full text-sm">
@@ -166,6 +169,7 @@ export default function AnalyticsPage() {
               <th className="px-4 py-3 text-right">Jam Main</th>
               <th className="px-4 py-3 text-right">Meja</th>
               <th className="px-4 py-3 text-right">F&B</th>
+              <th className="px-4 py-3 text-right">Retail</th>
               <th className="px-4 py-3 text-right">Total</th>
               <th className="px-4 py-3 text-right">Terakhir</th>
             </tr>
@@ -174,13 +178,13 @@ export default function AnalyticsPage() {
             {isLoading ? (
               Array.from({ length: 5 }).map((_, i) => (
                 <tr key={i} className="border-b border-gray-800">
-                  {Array.from({ length: 8 }).map((_, j) => (
+                  {Array.from({ length: 9 }).map((_, j) => (
                     <td key={j} className="px-4 py-3"><div className="h-4 bg-gray-800 rounded animate-pulse" /></td>
                   ))}
                 </tr>
               ))
             ) : customerSpend.length === 0 ? (
-              <tr><td colSpan={8} className="px-4 py-8 text-center text-gray-600">Belum ada transaksi customer</td></tr>
+              <tr><td colSpan={9} className="px-4 py-8 text-center text-gray-600">Belum ada transaksi customer</td></tr>
             ) : (
               shownCustomers.map((c, i) => (
                 <tr key={c.customer_id} className="border-b border-gray-800 last:border-0 hover:bg-gray-800/30">
@@ -195,6 +199,7 @@ export default function AnalyticsPage() {
                   <td className="px-4 py-3 text-gray-300 text-right">{fmtHours(c.hours)}</td>
                   <td className="px-4 py-3 text-gray-300 text-right">{formatRp(c.table)}</td>
                   <td className="px-4 py-3 text-gray-300 text-right">{formatRp(c.fnb)}</td>
+                  <td className="px-4 py-3 text-gray-300 text-right">{c.retail ? formatRp(c.retail) : '—'}</td>
                   <td className="px-4 py-3 text-sky-400 font-semibold text-right">{formatRp(c.total)}</td>
                   <td className="px-4 py-3 text-gray-500 text-right text-xs whitespace-nowrap">{formatDateTime(c.last_visit)}</td>
                 </tr>

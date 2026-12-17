@@ -29,12 +29,12 @@ func (h *Handler) APIWalkinCheckout(c *gin.Context) {
 
 	// Validate items & calculate total
 	type itemDetail struct {
-		menuItemID   int
-		name         string
-		category     string
-		price        float64
-		quantity     int
-		stock        int
+		menuItemID int
+		name       string
+		category   string
+		price      float64
+		quantity   int
+		stock      int
 	}
 	details := []itemDetail{}
 	var total float64

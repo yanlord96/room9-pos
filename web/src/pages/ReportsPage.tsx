@@ -30,7 +30,7 @@ export default function ReportsPage() {
   })
 
   // Tax and profit columns (Modal, Bersih, PH, PB1) are owner-only, so the tables are 4 columns until unlocked.
-  const cols = fullView ? 8 : 4
+  const cols = fullView ? 9 : 5
 
   const yearOptions = Array.from({ length: 5 }, (_, i) => now.getFullYear() - i)
 
@@ -102,17 +102,18 @@ export default function ReportsPage() {
       {/* Grand totals */}
       {data && (
         <>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
             <SummaryCard label="Sessions" value={String(data.grand.sessions)} />
             <SummaryCard label="Table Revenue" value={formatRp(data.grand.table_charge)} />
             <SummaryCard label="F&B Revenue" value={formatRp(data.grand.fnb_charge)} />
+            <SummaryCard label="Retail Revenue" value={formatRp(data.grand.retail ?? 0)} />
             <SummaryCard label="Total Revenue" value={formatRp(data.grand.total)} highlight />
           </div>
           {/* Profit — owner only */}
           {fullView && (
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <SummaryCard label="Modal F&B" value={formatRp(data.grand.cost)} />
-              <SummaryCard label="Untung F&B" value={formatRp(data.grand.fnb_charge - data.grand.cost)} />
+              <SummaryCard label="Modal F&B & Retail" value={formatRp(data.grand.cost)} />
+              <SummaryCard label="Untung F&B & Retail" value={formatRp(data.grand.fnb_charge + (data.grand.retail ?? 0) - data.grand.cost)} />
               <SummaryCard label="Pendapatan Bersih" value={formatRp(data.grand.net)} highlight />
             </div>
           )}
@@ -175,8 +176,9 @@ export default function ReportsPage() {
               <th className="px-4 py-3 text-left">Period</th>
               <th className="px-4 py-3 text-right">Table</th>
               <th className="px-4 py-3 text-right">F&B</th>
+              <th className="px-4 py-3 text-right">Retail</th>
               <th className="px-4 py-3 text-right">Total</th>
-              {fullView && <th className="px-4 py-3 text-right">Modal F&B</th>}
+              {fullView && <th className="px-4 py-3 text-right">Modal</th>}
               {fullView && <th className="px-4 py-3 text-right text-green-500">Bersih</th>}
               {fullView && <th className="px-4 py-3 text-right text-yellow-500">PH (10%)</th>}
               {fullView && <th className="px-4 py-3 text-right text-orange-500">PB1 F&B</th>}
@@ -217,6 +219,7 @@ export default function ReportsPage() {
                     </td>
                     <td className="px-4 py-3 text-gray-300 text-right">{formatRp(s.table_charge)}</td>
                     <td className="px-4 py-3 text-gray-300 text-right">{formatRp(s.fnb_charge)}</td>
+                    <td className="px-4 py-3 text-gray-300 text-right">{formatRp(s.retail ?? 0)}</td>
                     <td className="px-4 py-3 text-brand-400 font-semibold text-right">{formatRp(s.total)}</td>
                     {fullView && <td className="px-4 py-3 text-gray-300 text-right">{formatRp(s.cost)}</td>}
                     {fullView && <td className="px-4 py-3 text-green-400 font-semibold text-right">{formatRp(s.net)}</td>}
@@ -253,8 +256,9 @@ export default function ReportsPage() {
                 <th className="px-4 py-3 text-left">Tanggal</th>
                 <th className="px-4 py-3 text-right">Table</th>
                 <th className="px-4 py-3 text-right">F&B</th>
+              <th className="px-4 py-3 text-right">Retail</th>
                 <th className="px-4 py-3 text-right">Total</th>
-                {fullView && <th className="px-4 py-3 text-right">Modal F&B</th>}
+                {fullView && <th className="px-4 py-3 text-right">Modal</th>}
                 {fullView && <th className="px-4 py-3 text-right text-green-500">Bersih</th>}
                 {fullView && <th className="px-4 py-3 text-right text-yellow-500">PH (10%)</th>}
                 {fullView && <th className="px-4 py-3 text-right text-orange-500">PB1 F&B</th>}
@@ -281,6 +285,7 @@ export default function ReportsPage() {
                     </td>
                     <td className="px-4 py-3 text-gray-300 text-right">{formatRp(s.table_charge)}</td>
                     <td className="px-4 py-3 text-gray-300 text-right">{formatRp(s.fnb_charge)}</td>
+                    <td className="px-4 py-3 text-gray-300 text-right">{formatRp(s.retail ?? 0)}</td>
                     <td className="px-4 py-3 text-brand-400 font-semibold text-right">{formatRp(s.total)}</td>
                     {fullView && <td className="px-4 py-3 text-gray-300 text-right">{formatRp(s.cost)}</td>}
                     {fullView && <td className="px-4 py-3 text-green-400 font-semibold text-right">{formatRp(s.net)}</td>}

@@ -245,7 +245,7 @@ export default function ManualTransactionModal({ onClose, onSaved }: { onClose: 
 
         {/* F&B */}
         <div>
-          <label className="label">Makanan & minuman</label>
+          <label className="label">Makanan, minuman & retail</label>
           <div className="flex gap-2">
             <select className="input min-w-0 flex-1" value={pickItem} onChange={(e) => setPickItem(e.target.value)}>
               <option value="">— Pilih menu —</option>
@@ -310,7 +310,7 @@ export default function ManualTransactionModal({ onClose, onSaved }: { onClose: 
                   </span>
                 )}
               </div>
-              <div className="flex justify-between"><span className="text-gray-400">F&B</span><span className="text-white">{formatRp(fnb)}</span></div>
+              <div className="flex justify-between"><span className="text-gray-400">F&B & Retail</span><span className="text-white">{formatRp(fnb)}</span></div>
               <div className="flex justify-between border-t border-gray-700 pt-2 font-semibold"><span className="text-gray-200">Total</span><span className="text-brand-400">{formatRp(tableCharge + fnb)}</span></div>
             </div>
           </>

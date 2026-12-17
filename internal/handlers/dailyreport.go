@@ -267,12 +267,15 @@ type dailyReport struct {
 	ManualCount              int
 	TableRevenue, SessionFnb float64
 	WalkinRevenue            float64
+	Retail                   float64 // retail part of the session + walk-in orders
 	Cost, Expenses           float64
 	Methods                  map[string]float64
 	Tables                   []dailyTableRow
 	Items                    []dailyItemRow
 	ExpenseRows              []dailyExpenseRow
 	MonthTable, MonthFnb     float64
+	MonthRetail              float64
+	RetailItems              []dailyItemRow
 	Targets                  [3]targetTier
 	StillRunning             int
 }
@@ -295,8 +298,9 @@ type dailyExpenseRow struct {
 	Amount                float64
 }
 
-func (r dailyReport) Fnb() float64   { return r.SessionFnb + r.WalkinRevenue }
-func (r dailyReport) Total() float64 { return r.TableRevenue + r.Fnb() }
+// Fnb is food & drink only; retail items are reported separately.
+func (r dailyReport) Fnb() float64   { return r.SessionFnb + r.WalkinRevenue - r.Retail }
+func (r dailyReport) Total() float64 { return r.TableRevenue + r.Fnb() + r.Retail }
 
 func (h *Handler) loadDailyReport(day string) (dailyReport, error) {
 	// Business day: 06:00 that date to 06:00 the next morning.
@@ -366,28 +370,35 @@ func (h *Handler) loadDailyReport(day string) (dailyReport, error) {
 		return r, err
 	}
 
-	// F&B items (table orders + walk-in) and their modal.
+	// Items sold (table orders + walk-in), split F&B / Retail, and their modal.
 	items := map[string]*dailyItemRow{}
+	retailItems := map[string]*dailyItemRow{}
 	if err := eachDBRow(h.db, fmt.Sprintf(`
-		SELECT COALESCE(m.name,'(menu dihapus)'), o.quantity, o.unit_price, %s
+		SELECT COALESCE(m.name,'(menu dihapus)'), COALESCE(m.kind,'fnb'), o.quantity, o.unit_price, %s
 		FROM orders o JOIN sessions s ON s.id = o.session_id
 		LEFT JOIN menu_items m ON m.id = o.menu_item_id
 		WHERE s.status='completed' AND s.ended_at >= ? AND s.ended_at < ?
 		UNION ALL
-		SELECT wi.item_name, wi.quantity, wi.unit_price, %s
+		SELECT wi.item_name, COALESCE(wm.kind,'fnb'), wi.quantity, wi.unit_price, %s
 		FROM walkin_order_items wi JOIN walkin_orders w ON w.id = wi.order_id
+		LEFT JOIN menu_items wm ON wm.id = wi.menu_item_id
 		WHERE w.created_at >= ? AND w.created_at < ?`, unitCostSQL("o"), unitCostSQL("wi")),
 		[]any{from, to, from, to}, func(rows *sql.Rows) error {
-			var name string
+			var name, kind string
 			var qty int
 			var price, cost float64
-			if err := rows.Scan(&name, &qty, &price, &cost); err != nil {
+			if err := rows.Scan(&name, &kind, &qty, &price, &cost); err != nil {
 				return err
 			}
-			it := items[name]
+			group := items
+			if kind == "retail" {
+				group = retailItems
+				r.Retail += price * float64(qty)
+			}
+			it := group[name]
 			if it == nil {
 				it = &dailyItemRow{Name: name}
-				items[name] = it
+				group[name] = it
 			}
 			it.Qty += qty
 			it.Revenue += price * float64(qty)
@@ -399,6 +410,10 @@ func (h *Handler) loadDailyReport(day string) (dailyReport, error) {
 	for _, it := range items {
 		r.Items = append(r.Items, *it)
 	}
+	for _, it := range retailItems {
+		r.RetailItems = append(r.RetailItems, *it)
+	}
+	sort.Slice(r.RetailItems, func(i, j int) bool { return r.RetailItems[i].Revenue > r.RetailItems[j].Revenue })
 	sort.Slice(r.Items, func(i, j int) bool {
 		if r.Items[i].Qty != r.Items[j].Qty {
 			return r.Items[i].Qty > r.Items[j].Qty
@@ -421,11 +436,13 @@ func (h *Handler) loadDailyReport(day string) (dailyReport, error) {
 	}
 
 	// Month to date (1st up to and including that day), for the worker targets.
-	var sessionFnb, walkin float64
-	h.db.QueryRow(`SELECT COALESCE(SUM(table_charge),0), COALESCE(SUM(fnb_charge),0) FROM sessions
-		WHERE status='completed' AND ended_at >= ? AND ended_at < ?`, monthFrom, to).Scan(&r.MonthTable, &sessionFnb)
-	h.db.QueryRow(`SELECT COALESCE(SUM(total),0) FROM walkin_orders WHERE created_at >= ? AND created_at < ?`, monthFrom, to).Scan(&walkin)
-	r.MonthFnb = sessionFnb + walkin
+	// Retail is left out of F&B (it doesn't count toward the F&B goal).
+	var sessionFnb, walkin, sessionRetail, walkinRetail float64
+	h.db.QueryRow(withRetail(`SELECT COALESCE(SUM(table_charge),0), COALESCE(SUM(fnb_charge),0), COALESCE(SUM({RS}),0) FROM sessions s
+		WHERE status='completed' AND ended_at >= ? AND ended_at < ?`), monthFrom, to).Scan(&r.MonthTable, &sessionFnb, &sessionRetail)
+	h.db.QueryRow(withRetail(`SELECT COALESCE(SUM(total),0), COALESCE(SUM({RW}),0) FROM walkin_orders w WHERE created_at >= ? AND created_at < ?`), monthFrom, to).Scan(&walkin, &walkinRetail)
+	r.MonthRetail = sessionRetail + walkinRetail
+	r.MonthFnb = sessionFnb + walkin - r.MonthRetail
 
 	h.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE status='active'`).Scan(&r.StillRunning)
 	return r, nil
@@ -522,7 +539,8 @@ func (h *Handler) buildDailyReport(day string) (string, string, error) {
 	b.WriteString(`<table style="width:100%;border-collapse:collapse">`)
 	row("Meja", rp(r.TableRevenue), false)
 	row("F&amp;B (meja + walk-in)", rp(r.Fnb()), false)
-	row("Modal F&amp;B", minus(r.Cost), false)
+	row("Retail (aksesoris &amp; barang)", rp(r.Retail), false)
+	row("Modal F&amp;B &amp; retail", minus(r.Cost), false)
 	row("Pendapatan bersih", rp(r.Total()-r.Cost), true)
 	row("Pengeluaran", minus(r.Expenses), false)
 	row("Sisa setelah pengeluaran", rp(r.Total()-r.Cost-r.Expenses), true)
@@ -558,6 +576,15 @@ func (h *Handler) buildDailyReport(day string) (string, string, error) {
 		b.WriteString(`</table>`)
 	}
 
+	if len(r.RetailItems) > 0 {
+		section("Retail terjual")
+		b.WriteString(`<table style="width:100%;border-collapse:collapse">`)
+		for _, it := range r.RetailItems {
+			fmt.Fprintf(&b, `<tr><td style="padding:3px 0">%s</td><td style="text-align:right">%d×</td><td style="text-align:right">%s</td></tr>`, esc(it.Name), it.Qty, rp(it.Revenue))
+		}
+		b.WriteString(`</table>`)
+	}
+
 	if len(r.ExpenseRows) > 0 {
 		section("Pengeluaran")
 		b.WriteString(`<table style="width:100%;border-collapse:collapse">`)
@@ -575,6 +602,9 @@ func (h *Handler) buildDailyReport(day string) (string, string, error) {
 	b.WriteString(`<table style="width:100%;border-collapse:collapse">`)
 	row("Pendapatan meja", rp(r.MonthTable), false)
 	row("F&amp;B", rp(r.MonthFnb), false)
+	if r.MonthRetail > 0 {
+		row(`Retail <span style="color:#999">(tidak dihitung ke target)</span>`, rp(r.MonthRetail), false)
+	}
 	achieved := true
 	for i, t := range r.Targets {
 		ok := achieved && r.MonthTable >= t.Table && r.MonthFnb >= t.Fnb

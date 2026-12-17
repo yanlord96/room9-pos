@@ -10,6 +10,7 @@ type FormState = {
   id?: number
   name: string
   category: string
+  kind: 'fnb' | 'retail'
   price: string
   is_available: boolean
   stock: string
@@ -37,6 +38,8 @@ export default function MenuPage() {
       const payload = {
         name: form!.name,
         category: form!.category,
+        // F&B vs Retail decides which report stream the sales go to; admin only.
+        ...(isAdmin ? { kind: form!.kind } : {}),
         price: Number(form!.price),
         is_available: form!.is_available,
         stock: isCombo ? -1 : form!.stock === '' ? -1 : Number(form!.stock),
@@ -61,11 +64,12 @@ export default function MenuPage() {
     return acc
   }, {})
 
-  const blankForm = (): FormState => ({ name: '', category: '', price: '', is_available: true, stock: '', cost: '', isCombo: false, components: [] })
+  const blankForm = (): FormState => ({ name: '', category: '', kind: 'fnb', price: '', is_available: true, stock: '', cost: '', isCombo: false, components: [] })
   const editFormState = (item: MenuItem): FormState => ({
     id: item.id,
     name: item.name,
     category: item.category,
+    kind: item.kind === 'retail' ? 'retail' : 'fnb',
     price: String(item.price),
     is_available: item.is_available,
     stock: item.stock === -1 ? '' : String(item.stock),
@@ -123,6 +127,9 @@ export default function MenuPage() {
                         <Layers className="h-2.5 w-2.5" /> Combo
                       </span>
                     )}
+                    {item.kind === 'retail' && (
+                      <span className="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-sky-900/40 text-sky-400">Retail</span>
+                    )}
                   </div>
                   <p className="text-sm font-bold text-brand-400">{formatRp(item.price)}</p>
                   {isAdmin && (
@@ -167,6 +174,27 @@ export default function MenuPage() {
               <label className="label">Category *</label>
               <input className="input" required value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} placeholder="Food, Drinks, Snacks…" />
             </div>
+            {isAdmin && (
+              <div>
+                <label className="label">Jenis</label>
+                <div className="grid grid-cols-2 gap-2">
+                  {([['fnb', 'F&B', 'Makanan & minuman'], ['retail', 'Retail', 'Sarung tangan, vape, stik, kapur…']] as const).map(([v, label, hint]) => (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => setForm({ ...form, kind: v })}
+                      className={`rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
+                        form.kind === v ? 'border-brand-500 bg-brand-600/20 text-brand-300' : 'border-gray-700 bg-gray-800 text-gray-400 hover:border-gray-600'
+                      }`}
+                    >
+                      <span className="block font-medium">{label}</span>
+                      <span className="block text-[11px] text-gray-500">{hint}</span>
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-1 text-[11px] text-gray-500">Retail dilaporkan terpisah dan tidak dihitung ke target F&B. Mengubah jenis juga memindahkan penjualan lamanya di laporan.</p>
+              </div>
+            )}
             <div>
               <label className="label">Price (IDR) *</label>
               <input className="input" required type="number" min="0" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} />

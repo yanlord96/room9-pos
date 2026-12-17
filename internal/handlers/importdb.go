@@ -358,20 +358,20 @@ func mergeFromSrc(tx *sql.Tx, r *importResult) error {
 	if err != nil {
 		return err
 	}
-	if err := eachRow(tx, `SELECT id, name, category, price, is_available, stock, cost FROM src.menu_items`, func(rows *sql.Rows) error {
+	if err := eachRow(tx, `SELECT id, name, category, price, is_available, stock, cost, kind FROM src.menu_items`, func(rows *sql.Rows) error {
 		var id int64
-		var name, category string
+		var name, category, kind string
 		var price, cost float64
 		var avail, stock int
-		if err := rows.Scan(&id, &name, &category, &price, &avail, &stock, &cost); err != nil {
+		if err := rows.Scan(&id, &name, &category, &price, &avail, &stock, &cost, &kind); err != nil {
 			return err
 		}
 		if dst, ok := dstMenu[norm(name)]; ok {
 			menu[id] = dst
 			return nil
 		}
-		res, err := tx.Exec(`INSERT INTO main.menu_items (name, category, price, is_available, stock, cost) VALUES (?, ?, ?, ?, ?, ?)`,
-			name, category, price, avail, stock, cost)
+		res, err := tx.Exec(`INSERT INTO main.menu_items (name, category, price, is_available, stock, cost, kind) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			name, category, price, avail, stock, cost, kind)
 		if err != nil {
 			return err
 		}

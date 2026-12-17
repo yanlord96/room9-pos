@@ -53,9 +53,9 @@ type ComboComponentInput = { component_id: number; quantity: number }
 
 export const menuApi = {
   list: () => request<{ items: MenuItem[] }>('/menu'),
-  create: (data: { name: string; category: string; price: number; stock: number; cost?: number; components?: ComboComponentInput[] }) =>
+  create: (data: { name: string; category: string; price: number; stock: number; cost?: number; kind?: 'fnb' | 'retail'; components?: ComboComponentInput[] }) =>
     request<MenuItem>('/menu', { method: 'POST', body: JSON.stringify(data) }),
-  update: (id: number, data: { name: string; category: string; price: number; is_available: boolean; stock: number; cost?: number; components?: ComboComponentInput[] }) =>
+  update: (id: number, data: { name: string; category: string; price: number; is_available: boolean; stock: number; cost?: number; kind?: 'fnb' | 'retail'; components?: ComboComponentInput[] }) =>
     request<MenuItem>(`/menu/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   delete: (id: number) =>
     request<{ ok: boolean }>(`/menu/${id}`, { method: 'DELETE' }),
@@ -300,7 +300,8 @@ export type TargetData = {
   month: number
   targets: TargetTier[]
   table: number // table revenue this month
-  fnb: number
+  fnb: number // food & drink only
+  retail: number // not counted toward the targets
   achieved: boolean[]
   bonus_total: number
 }
@@ -329,6 +330,7 @@ export type MenuItem = {
   id: number
   name: string
   category: string
+  kind?: 'fnb' | 'retail' // retail = gloves, vapes, cues, chalk… (own income stream)
   price: number
   is_available: boolean
   stock: number // -1 = unlimited, 0 = out of stock, >0 = available (derived for combos)
@@ -372,7 +374,8 @@ export type Payment = {
   started_at: string
   ended_at: string
   table_charge: number
-  fnb_charge: number
+  fnb_charge: number // food & drink only
+  retail: number
   total_amount: number
   payment_method: string
   billing_type: string
@@ -424,10 +427,11 @@ export type ReceiptData = {
 export type FinancialSummary = {
   period: string
   table_charge: number
-  fnb_charge: number
+  fnb_charge: number // food & drink only
+  retail: number
   total: number
   sessions: number
-  cost: number // modal F&B; owner (full) view only
+  cost: number // modal F&B + retail; owner (full) view only
   net: number // pendapatan bersih = total - cost; owner (full) view only
 }
 
@@ -493,6 +497,7 @@ export type TableUsage = {
 export type ProductSale = {
   item_name: string
   item_category: string
+  kind: 'fnb' | 'retail'
   qty_sold: number
   revenue: number
 }
@@ -505,6 +510,7 @@ export type CustomerSpend = {
   hours: number
   table: number
   fnb: number
+  retail: number
   total: number
   last_visit: string
 }
@@ -525,6 +531,7 @@ export type ReportData = {
   grand: {
     table_charge: number
     fnb_charge: number
+    retail: number
     total: number
     sessions: number
     cost: number

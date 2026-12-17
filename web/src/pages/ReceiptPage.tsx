@@ -115,7 +115,7 @@ export default function ReceiptPage() {
         {/* Totals */}
         <div className="space-y-2 mb-6">
           <ReceiptRow label="Table Charge" value={formatRp(session.table_charge)} />
-          <ReceiptRow label="F&B Total" value={formatRp(session.fnb_charge)} />
+          <ReceiptRow label="Pesanan" value={formatRp(session.fnb_charge)} />
           <div className="border-t border-gray-700 print:border-gray-300 pt-2 mt-2">
             <div className="flex items-center justify-between">
               <span className="text-base font-bold text-white print:text-black">TOTAL</span>

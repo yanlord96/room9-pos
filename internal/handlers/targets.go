@@ -70,22 +70,26 @@ func (h *Handler) APITargets(c *gin.Context) {
 
 	// Table revenue and F&B revenue of completed sessions, by end date (local time),
 	// plus walk-in F&B. All transactions count (same as the unlocked Reports view).
-	var tableRevenue, sessionFnb, walkinFnb float64
-	h.db.QueryRow(`
+	// Retail items (gloves, vapes, cues…) are left out of F&B: they don't count toward
+	// the F&B goal.
+	var tableRevenue, sessionFnb, walkinFnb, sessionRetail, walkinRetail float64
+	h.db.QueryRow(withRetail(`
 		SELECT COALESCE(SUM(table_charge), 0),
-		       COALESCE(SUM(fnb_charge), 0)
-		FROM sessions
+		       COALESCE(SUM(fnb_charge), 0),
+		       COALESCE(SUM({RS}), 0)
+		FROM sessions s
 		WHERE status = 'completed'
 		  AND strftime('%Y', ended_at, 'localtime', '-6 hours') = ?
 		  AND strftime('%m', ended_at, 'localtime', '-6 hours') = ?
-	`, y, m).Scan(&tableRevenue, &sessionFnb)
-	h.db.QueryRow(`
-		SELECT COALESCE(SUM(total), 0) FROM walkin_orders
+	`), y, m).Scan(&tableRevenue, &sessionFnb, &sessionRetail)
+	h.db.QueryRow(withRetail(`
+		SELECT COALESCE(SUM(total), 0), COALESCE(SUM({RW}), 0) FROM walkin_orders w
 		WHERE strftime('%Y', created_at, 'localtime', '-6 hours') = ?
 		  AND strftime('%m', created_at, 'localtime', '-6 hours') = ?
-	`, y, m).Scan(&walkinFnb)
+	`), y, m).Scan(&walkinFnb, &walkinRetail)
 
-	fnb := sessionFnb + walkinFnb
+	retail := sessionRetail + walkinRetail
+	fnb := sessionFnb + walkinFnb - retail
 	targets := h.loadTargets()
 
 	achieved := [3]bool{}
@@ -107,6 +111,7 @@ func (h *Handler) APITargets(c *gin.Context) {
 		"targets":     targets,
 		"table":       tableRevenue,
 		"fnb":         fnb,
+		"retail":      retail,
 		"achieved":    achieved,
 		"bonus_total": bonusTotal,
 	})

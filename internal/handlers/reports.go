@@ -37,14 +37,14 @@ func fetchSummaries(db *sql.DB, period string, year, month int, full bool) ([]mo
 		query = fmt.Sprintf(`
 			SELECT strftime('%%d', dt, 'localtime', '-6 hours'),
 			       COALESCE(SUM(tc),0), COALESCE(SUM(fc),0),
-			       COALESCE(SUM(tot),0), COUNT(*), COALESCE(SUM(cost),0)
+			       COALESCE(SUM(tot),0), COUNT(*), COALESCE(SUM(cost),0), COALESCE(SUM(rc),0)
 			FROM (
-			  SELECT ended_at AS dt, table_charge AS tc, fnb_charge AS fc, total_amount AS tot, %s AS cost
+			  SELECT ended_at AS dt, table_charge AS tc, fnb_charge - {RS} AS fc, {RS} AS rc, total_amount AS tot, %s AS cost
 			  FROM sessions s WHERE s.status='completed' %s
 			    AND strftime('%%Y', ended_at, 'localtime', '-6 hours') = ?
 			    AND strftime('%%m', ended_at, 'localtime', '-6 hours') = ?
 			  UNION ALL
-			  SELECT created_at AS dt, 0 AS tc, total AS fc, total AS tot, %s AS cost
+			  SELECT created_at AS dt, 0 AS tc, total - {RW} AS fc, {RW} AS rc, total AS tot, %s AS cost
 			  FROM walkin_orders w WHERE 1=1 %s
 			  AND strftime('%%Y', created_at, 'localtime', '-6 hours') = ?
 			    AND strftime('%%m', created_at, 'localtime', '-6 hours') = ?
@@ -56,14 +56,14 @@ func fetchSummaries(db *sql.DB, period string, year, month int, full bool) ([]mo
 		query = fmt.Sprintf(`
 			SELECT 'Week ' || strftime('%%W', dt, 'localtime', '-6 hours'),
 			       COALESCE(SUM(tc),0), COALESCE(SUM(fc),0),
-			       COALESCE(SUM(tot),0), COUNT(*), COALESCE(SUM(cost),0)
+			       COALESCE(SUM(tot),0), COUNT(*), COALESCE(SUM(cost),0), COALESCE(SUM(rc),0)
 			FROM (
-			  SELECT ended_at AS dt, table_charge AS tc, fnb_charge AS fc, total_amount AS tot, %s AS cost
+			  SELECT ended_at AS dt, table_charge AS tc, fnb_charge - {RS} AS fc, {RS} AS rc, total_amount AS tot, %s AS cost
 			  FROM sessions s WHERE s.status='completed' %s
 			    AND strftime('%%Y', ended_at, 'localtime', '-6 hours') = ?
 			    AND strftime('%%m', ended_at, 'localtime', '-6 hours') = ?
 			  UNION ALL
-			  SELECT created_at AS dt, 0 AS tc, total AS fc, total AS tot, %s AS cost
+			  SELECT created_at AS dt, 0 AS tc, total - {RW} AS fc, {RW} AS rc, total AS tot, %s AS cost
 			  FROM walkin_orders w WHERE 1=1 %s
 			    AND strftime('%%Y', created_at, 'localtime', '-6 hours') = ?
 			    AND strftime('%%m', created_at, 'localtime', '-6 hours') = ?
@@ -75,13 +75,13 @@ func fetchSummaries(db *sql.DB, period string, year, month int, full bool) ([]mo
 		query = fmt.Sprintf(`
 			SELECT strftime('%%m', dt, 'localtime', '-6 hours'),
 			       COALESCE(SUM(tc),0), COALESCE(SUM(fc),0),
-			       COALESCE(SUM(tot),0), COUNT(*), COALESCE(SUM(cost),0)
+			       COALESCE(SUM(tot),0), COUNT(*), COALESCE(SUM(cost),0), COALESCE(SUM(rc),0)
 			FROM (
-			  SELECT ended_at AS dt, table_charge AS tc, fnb_charge AS fc, total_amount AS tot, %s AS cost
+			  SELECT ended_at AS dt, table_charge AS tc, fnb_charge - {RS} AS fc, {RS} AS rc, total_amount AS tot, %s AS cost
 			  FROM sessions s WHERE s.status='completed' %s
 			    AND strftime('%%Y', ended_at, 'localtime', '-6 hours') = ?
 			  UNION ALL
-			  SELECT created_at AS dt, 0 AS tc, total AS fc, total AS tot, %s AS cost
+			  SELECT created_at AS dt, 0 AS tc, total - {RW} AS fc, {RW} AS rc, total AS tot, %s AS cost
 			  FROM walkin_orders w WHERE 1=1 %s
 			    AND strftime('%%Y', created_at, 'localtime', '-6 hours') = ?
 			)
@@ -92,12 +92,12 @@ func fetchSummaries(db *sql.DB, period string, year, month int, full bool) ([]mo
 		query = fmt.Sprintf(`
 			SELECT strftime('%%Y', dt, 'localtime', '-6 hours'),
 			       COALESCE(SUM(tc),0), COALESCE(SUM(fc),0),
-			       COALESCE(SUM(tot),0), COUNT(*), COALESCE(SUM(cost),0)
+			       COALESCE(SUM(tot),0), COUNT(*), COALESCE(SUM(cost),0), COALESCE(SUM(rc),0)
 			FROM (
-			  SELECT ended_at AS dt, table_charge AS tc, fnb_charge AS fc, total_amount AS tot, %s AS cost
+			  SELECT ended_at AS dt, table_charge AS tc, fnb_charge - {RS} AS fc, {RS} AS rc, total_amount AS tot, %s AS cost
 			  FROM sessions s WHERE s.status='completed' %s
 			  UNION ALL
-			  SELECT created_at AS dt, 0 AS tc, total AS fc, total AS tot, %s AS cost
+			  SELECT created_at AS dt, 0 AS tc, total - {RW} AS fc, {RW} AS rc, total AS tot, %s AS cost
 			  FROM walkin_orders w WHERE 1=1 %s
 			)
 			GROUP BY 1 ORDER BY 1
@@ -106,7 +106,7 @@ func fetchSummaries(db *sql.DB, period string, year, month int, full bool) ([]mo
 		return nil, nil
 	}
 
-	rows, err := db.Query(query, args...)
+	rows, err := db.Query(withRetail(query), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +116,7 @@ func fetchSummaries(db *sql.DB, period string, year, month int, full bool) ([]mo
 	for rows.Next() {
 		var s models.FinancialSummary
 		var raw string
-		rows.Scan(&raw, &s.TableCharge, &s.FnbCharge, &s.Total, &s.Sessions, &s.Cost)
+		rows.Scan(&raw, &s.TableCharge, &s.FnbCharge, &s.Total, &s.Sessions, &s.Cost, &s.Retail)
 		if full {
 			s.Net = s.Total - s.Cost
 		}

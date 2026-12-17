@@ -69,6 +69,7 @@ export default function TargetsPage() {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <StatCard icon={Table2} label="Revenue meja" value={hidden ? MASK : formatRp(data.table)} />
             <StatCard icon={UtensilsCrossed} label="Revenue F&B" value={hidden ? MASK : formatRp(data.fnb)} />
+            {/* Retail is shown for information only; it doesn't count toward any target. */}
             <StatCard icon={Gift} label="Bonus per pekerja" value={formatRp(data.bonus_total)} highlight />
           </div>
 
@@ -80,6 +81,7 @@ export default function TargetsPage() {
 
           <p className="text-xs text-gray-500">
             Setiap target butuh revenue meja <em>dan</em> revenue F&B (meja + walk-in); target F&B 0 berarti hanya revenue meja yang dihitung.
+            Penjualan Retail (aksesoris & barang{!hidden && data.retail > 0 ? `, bulan ini ${formatRp(data.retail)}` : ''}) tidak dihitung ke target.
             Bonus bertumpuk dan setiap target harus melewati target sebelumnya. Hanya sesi yang sudah selesai yang dihitung.
           </p>
         </>

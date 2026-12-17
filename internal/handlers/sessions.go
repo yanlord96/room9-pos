@@ -260,7 +260,8 @@ func (h *Handler) APIPaymentList(c *gin.Context) {
 		StartedAt     time.Time  `json:"started_at"`
 		EndedAt       *time.Time `json:"ended_at"`
 		TableCharge   float64    `json:"table_charge"`
-		FnbCharge     float64    `json:"fnb_charge"`
+		FnbCharge     float64    `json:"fnb_charge"` // food & drink only
+		Retail        float64    `json:"retail"`
 		TotalAmount   float64    `json:"total_amount"`
 		PaymentMethod string     `json:"payment_method"`
 		BillingType   string     `json:"billing_type"`
@@ -291,8 +292,8 @@ func (h *Handler) APIPaymentList(c *gin.Context) {
 
 	payments := []Payment{}
 
-	rows, err := h.db.Query(fmt.Sprintf(`
-		SELECT s.id, s.started_at, s.ended_at, s.table_charge, s.fnb_charge,
+	rows, err := h.db.Query(withRetail(fmt.Sprintf(`
+		SELECT s.id, s.started_at, s.ended_at, s.table_charge, s.fnb_charge, {RS},
 		       s.total_amount, s.payment_method, s.billing_type,
 		       COALESCE(t.name,'(meja dihapus)'), COALESCE(cu.name,'(pelanggan dihapus)'), COALESCE(cu.phone,''), s.source
 		FROM sessions s
@@ -300,7 +301,7 @@ func (h *Handler) APIPaymentList(c *gin.Context) {
 		LEFT JOIN customers cu ON cu.id = s.customer_id
 		WHERE s.status = 'completed' %s
 		ORDER BY s.ended_at DESC LIMIT 500
-	`, sessionFilter), sessionArgs...)
+	`, sessionFilter)), sessionArgs...)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -309,19 +310,20 @@ func (h *Handler) APIPaymentList(c *gin.Context) {
 	for rows.Next() {
 		var p Payment
 		p.Type = "table"
-		rows.Scan(&p.ID, &p.StartedAt, &p.EndedAt, &p.TableCharge, &p.FnbCharge,
+		rows.Scan(&p.ID, &p.StartedAt, &p.EndedAt, &p.TableCharge, &p.FnbCharge, &p.Retail,
 			&p.TotalAmount, &p.PaymentMethod, &p.BillingType,
 			&p.TableName, &p.CustomerName, &p.CustomerPhone, &p.Source)
+		p.FnbCharge -= p.Retail
 		payments = append(payments, p)
 	}
 
-	wrows, err := h.db.Query(fmt.Sprintf(`
-		SELECT w.id, w.created_at, w.total, w.payment_method, COALESCE(u.name,'')
+	wrows, err := h.db.Query(withRetail(fmt.Sprintf(`
+		SELECT w.id, w.created_at, w.total, w.payment_method, COALESCE(u.name,''), {RW}
 		FROM walkin_orders w
 		LEFT JOIN users u ON u.id = w.created_by
 		WHERE 1=1 %s
 		ORDER BY w.created_at DESC LIMIT 500
-	`, walkinFilter), walkinArgs...)
+	`, walkinFilter)), walkinArgs...)
 	if err == nil {
 		defer wrows.Close()
 		for wrows.Next() {
@@ -329,7 +331,8 @@ func (h *Handler) APIPaymentList(c *gin.Context) {
 			p.Type = "walkin"
 			p.TableName = "Walk-in"
 			p.BillingType = "walkin"
-			wrows.Scan(&p.ID, &p.StartedAt, &p.TotalAmount, &p.PaymentMethod, &p.CustomerName)
+			wrows.Scan(&p.ID, &p.StartedAt, &p.TotalAmount, &p.PaymentMethod, &p.CustomerName, &p.Retail)
+			p.FnbCharge = p.TotalAmount - p.Retail
 			payments = append(payments, p)
 		}
 	}
@@ -663,11 +666,12 @@ func (h *Handler) APIReportData(c *gin.Context) {
 		return
 	}
 
-	var grandTable, grandFnb, grandTotal, grandCost, grandNet float64
+	var grandTable, grandFnb, grandRetail, grandTotal, grandCost, grandNet float64
 	var grandSessions int
 	for _, s := range summaries {
 		grandTable += s.TableCharge
 		grandFnb += s.FnbCharge
+		grandRetail += s.Retail
 		grandTotal += s.Total
 		grandCost += s.Cost
 		grandNet += s.Net
@@ -682,6 +686,7 @@ func (h *Handler) APIReportData(c *gin.Context) {
 		"grand": gin.H{
 			"table_charge": grandTable,
 			"fnb_charge":   grandFnb,
+			"retail":       grandRetail,
 			"total":        grandTotal,
 			"sessions":     grandSessions,
 			"cost":         grandCost,

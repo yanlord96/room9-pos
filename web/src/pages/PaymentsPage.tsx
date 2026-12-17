@@ -136,6 +136,7 @@ export default function PaymentsPage() {
               <th className="px-4 py-3 text-left">Method</th>
               <th className="px-4 py-3 text-right">Table</th>
               <th className="px-4 py-3 text-right">F&B</th>
+              <th className="px-4 py-3 text-right">Retail</th>
               <th className="px-4 py-3 text-right">Total</th>
               <th className="px-4 py-3" />
             </tr>
@@ -151,7 +152,7 @@ export default function PaymentsPage() {
               ))
             ) : payments.length === 0 ? (
               <tr>
-                <td colSpan={9} className="px-4 py-12 text-center text-gray-600">
+                <td colSpan={10} className="px-4 py-12 text-center text-gray-600">
                   <Receipt className="h-8 w-8 mx-auto mb-2 opacity-30" />
                   Tidak ada transaksi di {MONTH_NAMES[month - 1]} {year}
                 </td>
@@ -242,7 +243,8 @@ function PaymentRow({ payment: p, onReceipt, onDelete, onMethodChanged }: { paym
         {changeMethod.isError && <p className="text-[11px] text-red-400 mt-1">{changeMethod.error.message}</p>}
       </td>
       <td className="px-4 py-3 text-gray-300 text-right">{p.type === 'walkin' ? '—' : formatRp(p.table_charge)}</td>
-      <td className="px-4 py-3 text-gray-300 text-right">{p.type === 'walkin' ? '—' : formatRp(p.fnb_charge)}</td>
+      <td className="px-4 py-3 text-gray-300 text-right">{formatRp(p.fnb_charge)}</td>
+      <td className="px-4 py-3 text-gray-300 text-right">{p.retail ? formatRp(p.retail) : '—'}</td>
       <td className="px-4 py-3 text-brand-400 font-semibold text-right">{formatRp(p.total_amount)}</td>
       <td className="px-4 py-3">
         <div className="flex items-center gap-1 justify-end">

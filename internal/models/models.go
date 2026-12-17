@@ -22,6 +22,7 @@ type MenuItem struct {
 	ID          int             `json:"id"`
 	Name        string          `json:"name"`
 	Category    string          `json:"category"`
+	Kind        string          `json:"kind"` // "fnb" or "retail"
 	Price       float64         `json:"price"`
 	IsAvailable bool            `json:"is_available"`
 	Stock       int             `json:"stock"` // -1 = unlimited, 0 = out of stock, >0 = available
@@ -48,15 +49,15 @@ type PoolTable struct {
 }
 
 type Session struct {
-	ID            int        `json:"id"`
-	TableID       int        `json:"table_id"`
-	CustomerID    int        `json:"customer_id"`
-	StartedAt     time.Time  `json:"started_at"`
-	EndedAt       *time.Time `json:"ended_at,omitempty"`
-	TableCharge   float64    `json:"table_charge"`
-	FnbCharge     float64    `json:"fnb_charge"`
-	TotalAmount   float64    `json:"total_amount"`
-	Status        string     `json:"status"`
+	ID              int        `json:"id"`
+	TableID         int        `json:"table_id"`
+	CustomerID      int        `json:"customer_id"`
+	StartedAt       time.Time  `json:"started_at"`
+	EndedAt         *time.Time `json:"ended_at,omitempty"`
+	TableCharge     float64    `json:"table_charge"`
+	FnbCharge       float64    `json:"fnb_charge"`
+	TotalAmount     float64    `json:"total_amount"`
+	Status          string     `json:"status"`
 	TableName       string     `json:"table_name"`
 	CustomerName    string     `json:"customer_name"`
 	CustomerPhone   string     `json:"customer_phone"`
@@ -82,7 +83,8 @@ type Order struct {
 type FinancialSummary struct {
 	Period      string  `json:"period"`
 	TableCharge float64 `json:"table_charge"`
-	FnbCharge   float64 `json:"fnb_charge"`
+	FnbCharge   float64 `json:"fnb_charge"` // food & drink only
+	Retail      float64 `json:"retail"`     // retail items (gloves, vapes, cues…)
 	Total       float64 `json:"total"`
 	Sessions    int     `json:"sessions"`
 	Cost        float64 `json:"cost"` // modal F&B; only filled in the owner (full) view

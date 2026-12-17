@@ -142,7 +142,7 @@ export default function SessionDetailPage() {
           {/* Charges — visible to staff too, so they can quote the bill and take payment */}
           <div className="p-4 space-y-3 border-b border-gray-800">
             <ChargeRow label="Table Charge" value={tableCharge} highlight />
-            <ChargeRow label="F&B" value={fnbTotal} />
+            <ChargeRow label="Pesanan (F&B & Retail)" value={fnbTotal} />
             <div className="border-t border-gray-700 pt-3">
               <ChargeRow label="Grand Total" value={grandTotal} bold />
             </div>
