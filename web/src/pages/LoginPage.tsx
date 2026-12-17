@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { authApi } from '@/lib/api'
-import { Circle, Eye, EyeOff } from 'lucide-react'
+import { Eye, EyeOff } from 'lucide-react'
 
 export default function LoginPage() {
   const navigate = useNavigate()
@@ -25,23 +25,29 @@ export default function LoginPage() {
   })
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gray-950 px-4">
+    <div className="flex min-h-screen items-center justify-center bg-slate-950 px-4">
       <div className="w-full max-w-sm">
-        {/* Logo */}
+        {/* Neon sign logo: double ring with a 9, "ROOM 9" and an underline */}
         <div className="mb-8 flex flex-col items-center gap-3">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-600 shadow-lg shadow-brand-900">
-            <Circle className="h-7 w-7 text-white fill-white" />
-          </div>
-          <div className="text-center">
-            <h1 className="text-2xl font-bold text-white">Room 9</h1>
-            <p className="text-sm text-gray-500">Billiard Point of Sale</p>
-          </div>
+          <svg
+            viewBox="0 0 32 32"
+            className="h-20 w-20 drop-shadow-[0_0_10px_rgba(56,189,248,0.55)]"
+            aria-hidden="true"
+          >
+            <circle cx="16" cy="16" r="14" fill="none" stroke="#0c4a6e" strokeWidth="0.8" />
+            <circle cx="16" cy="16" r="10.5" fill="none" stroke="#38bdf8" strokeWidth="1.8" />
+            <text x="16" y="21" textAnchor="middle" fontFamily="Arial, Helvetica, sans-serif" fontSize="13" fontWeight="700" fill="#38bdf8">9</text>
+          </svg>
+          <h1 className="text-3xl font-semibold tracking-[0.3em] pl-[0.3em] text-sky-400 [text-shadow:0_0_12px_rgba(56,189,248,0.6)]">
+            ROOM 9
+          </h1>
+          <div className="h-0.5 w-12 rounded-full bg-sky-500 shadow-[0_0_8px_rgba(14,165,233,0.8)]" />
         </div>
 
-        {/* Form */}
+        {/* Form, outlined like a lit sign */}
         <form
           onSubmit={(e) => { e.preventDefault(); login.mutate() }}
-          className="card p-6 space-y-4"
+          className="rounded-xl border border-sky-400/70 bg-slate-900/80 p-6 space-y-4 shadow-[0_0_24px_rgba(56,189,248,0.18)]"
         >
           <div>
             <label className="label" htmlFor="username">Username</label>
