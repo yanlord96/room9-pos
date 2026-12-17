@@ -358,20 +358,21 @@ func mergeFromSrc(tx *sql.Tx, r *importResult) error {
 	if err != nil {
 		return err
 	}
-	if err := eachRow(tx, `SELECT id, name, category, price, is_available, stock, cost, kind FROM src.menu_items`, func(rows *sql.Rows) error {
+	if err := eachRow(tx, `SELECT id, name, category, price, is_available, stock, cost, kind, deleted FROM src.menu_items`, func(rows *sql.Rows) error {
 		var id int64
 		var name, category, kind string
 		var price, cost float64
-		var avail, stock int
-		if err := rows.Scan(&id, &name, &category, &price, &avail, &stock, &cost, &kind); err != nil {
+		var avail, stock, deleted int
+		if err := rows.Scan(&id, &name, &category, &price, &avail, &stock, &cost, &kind, &deleted); err != nil {
 			return err
 		}
 		if dst, ok := dstMenu[norm(name)]; ok {
 			menu[id] = dst
 			return nil
 		}
-		res, err := tx.Exec(`INSERT INTO main.menu_items (name, category, price, is_available, stock, cost, kind) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			name, category, price, avail, stock, cost, kind)
+		// deleted = archived: kept for the old sales, hidden from Menu/Retail.
+		res, err := tx.Exec(`INSERT INTO main.menu_items (name, category, price, is_available, stock, cost, kind, deleted) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			name, category, price, avail, stock, cost, kind, deleted)
 		if err != nil {
 			return err
 		}
